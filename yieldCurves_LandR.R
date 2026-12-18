@@ -19,7 +19,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.2.0"),
+  version = list(yieldCurves_LandR = "0.2.1"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -209,7 +209,8 @@ InitLandRCurves <- function(sim) {
   source <- paste("yieldCurves_LandR", as.character(moduleVersion(currentModule(sim), sim = sim)))
   one <- function(yt, headstart)
     bareGroundCurves(yt, ecoregionOf, P(sim)$volumeRule, keysArgs, method, tables,
-                     as.integer(P(sim)$minMerchAge), headstart = headstart, source = source)
+                     as.integer(P(sim)$minMerchAge), headstart = headstart, source = source,
+                     plainTables = if (headstart) sim$yieldTablesCumulative)
   curves <- list(one(sim$yieldTablesCumulative, FALSE))
   if (cfg$headstart) curves <- c(curves, list(one(sim$yieldTablesCumulativeHeadstart, TRUE)))
   sim$yieldCurves <- data.table::rbindlist(curves)

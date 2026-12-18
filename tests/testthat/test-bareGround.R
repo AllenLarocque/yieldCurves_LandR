@@ -93,3 +93,39 @@ test_that("a table with no rows, or with NA ages, stops with a clear message", {
   yna <- data.table::copy(yt)[1L, age := NA_integer_]
   expect_error(curves(yieldTables = yna), "must not be NA")
 })
+
+# a table where the head start changes the peak lead: Popu_tre leads the plain table, Pice_gla the .hs one
+leadChangeTables <- function() {
+  mk <- function(idx, pice, popu)
+    data.table::rbindlist(list(
+      data.table::data.table(yieldTableIndex = idx, speciesCode = "Pice_gla", age = 0:100, biomass = as.integer(pice * (0:100))),
+      data.table::data.table(yieldTableIndex = idx, speciesCode = "Popu_tre", age = 0:100, biomass = as.integer(popu * (0:100)))))
+  list(plain = mk(1L, 20, 40), hs = mk(1L, 60, 40))
+}
+
+test_that("a head-start curve's ID carries the lead of its plain twin; its volume still uses its own lead", {
+  tb <- leadChangeTables()
+  args <- list(toyEcoregions()[yieldTableIndex == 1L], "leadFixed", list(jurisdiction = "BC", ecozone = NA),
+               "boudewynSplit", toyVolumeTables(), 15L)
+  plain <- do.call(bareGroundCurves, c(list(tb$plain), args))
+  hs <- do.call(bareGroundCurves, c(list(tb$hs), args, list(headstart = TRUE, plainTables = tb$plain)))
+  expect_identical(unique(plain$curveID), "Popu_tre|Pice_gla+Popu_tre|3_210")
+  expect_identical(unique(hs$curveID), "Popu_tre|Pice_gla+Popu_tre.hs|3_210")
+  expect_identical(unique(hs$curveID), hsCurveID(unique(plain$curveID)))
+  # the conversion is that of the .hs table on its own (lead Pice_gla): same volumes as without the plain tables
+  own <- do.call(bareGroundCurves, c(list(tb$hs), args))
+  expect_identical(own$volume, hs$volume)
+  expect_identical(unique(own$curveID), "Pice_gla|Pice_gla+Popu_tre|3_210")
+  # and the from-cohorts regenerated-stand target finds the twin
+  ids <- c(unique(plain$curveID), unique(hs$curveID))
+  fb <- makeBareGroundFallbacks(stats::setNames(1, unique(plain$curveID)))
+  expect_identical(regenTarget(unique(plain$curveID), ids, TRUE, fb), unique(hs$curveID))
+})
+
+test_that("a head-start table without a plain table stops when the plain tables are given", {
+  tb <- leadChangeTables()
+  expect_error(bareGroundCurves(tb$hs[, yieldTableIndex := 7L], toyEcoregions()[, yieldTableIndex := c(7L, 8L)],
+                                "leadFixed", list(jurisdiction = "BC", ecozone = NA), "boudewynSplit",
+                                toyVolumeTables(), 15L, headstart = TRUE, plainTables = tb$plain),
+               "head-start table 7.*plain")
+})
