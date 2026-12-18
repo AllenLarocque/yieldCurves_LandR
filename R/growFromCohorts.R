@@ -33,11 +33,25 @@
 #' @param startTime the sub-simulation's start time (default 0). Biomass_core takes the
 #'   `speciesEcoregion` traits of the latest `year` at or before the current time, so a caller
 #'   whose traits change over time passes the run's `time(sim)`. The sub-simulation also has its
-#'   own succession clock, started at `startTime`: cohort age reclassification at
-#'   `startTime + successionTimestep`, age-1 cohorts aged only then, `lastReg` set to 0 at init.
-#'   Cohorts younger than `successionTimestep + 1` therefore follow that clock, not the run's,
-#'   and can be aged in a different phase than the run would age them; older cohorts are not
-#'   affected. `time(sim)` may be passed as it is (its unit attribute is dropped).
+#'   own succession clock, started at `startTime` (cohort age reclassification at
+#'   `startTime + successionTimestep`); see `runStart` for the reclassification the run itself
+#'   makes at `startTime`. `time(sim)` may be passed as it is (its unit attribute is dropped).
+#' @param runStart the start of the run whose cohorts these are (`start(sim)`; default
+#'   `startTime`, i.e. a run starting now). Biomass_core reclassifies cohort ages every
+#'   `successionTimestep` years from its start (priority 7, after that year's growth, priority 6),
+#'   but not at its start. When `startTime` is later than `runStart`, the run reclassifies at
+#'   `startTime` too, after the caller's event (the fromCohorts event, priority 1): the
+#'   sub-simulation then runs its first year (the save of `t = 0`, Dispersal, mortalityAndGrowth),
+#'   applies Biomass_core's own `ageReclassification()` (and `squashCohortAges()` when
+#'   `cohortSquash` is set) as the run's `cohortAgeReclassification` event does, and continues to
+#'   the horizon; young cohorts then grow exactly as in the run continued without seeding or
+#'   disturbance. `startTime - runStart` must be a multiple of `successionTimestep` (the run's
+#'   succession step; else the call stops, naming both times). With `successionTimestep = 1`
+#'   Biomass_core never reclassifies. The run's `lastReg` is not carried over (Biomass_core's
+#'   init sets it to 0): it is read only by `calculateSumB()`, at `lastReg + successionTimestep - 2`,
+#'   and without seeding it never changes; at a step-aligned `startTime` the run's `lastReg` is
+#'   0 or at most `startTime - successionTimestep`, so that year is never reached after
+#'   `startTime` in either case.
 #' @param params named list of further Biomass_core parameters (the run's; see above). It may not
 #'   name the fixed settings `seedingAlgorithm` ("noSeeding"), `vegLeadingProportion` (0),
 #'   `calcSummaryBGM` (NULL), `.plots` (NULL), `.useParallel` (1), `.useCache` (FALSE),
@@ -50,7 +64,7 @@
 #'   (pixelGroup, speciesCode) of `t = 0` has a row at every `t`; B is 0 once its cohorts have died.
 growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInterval, modulePath,
                             outputDir = tempfile("growFromCohorts_"), startTime = 0,
-                            params = list()) {
+                            params = list(), runStart = startTime) {
   isCount <- function(x) length(x) == 1L && is.numeric(x) && !is.na(x) && x >= 1 && x == round(x)
   if (!isCount(horizon))
     stop("growFromCohorts: horizon must be a whole number of years >= 1, not ",
@@ -78,6 +92,12 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   ## a bare number: time(sim) carries a unit attribute, with which the sub-simulation's times are
   ## not read as years and it does not stop at its end
   startTime <- as.numeric(startTime)
+  if (length(runStart) != 1L || !is.numeric(runStart) || !is.finite(runStart))
+    stop("growFromCohorts: runStart must be a single finite number", call. = FALSE)
+  runStart <- as.numeric(runStart)
+  if (runStart > startTime)
+    stop("growFromCohorts: runStart (", runStart, ") is after startTime (", startTime, ")",
+         call. = FALSE)
   force(objects); force(cohortData); force(pixelGroupMap)
   loadNamespace("SpaDES.core")  # its .onLoad sets the spades.* options that are saved below
 
@@ -123,8 +143,8 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   ## sub-simulation's start: the run's growthInitialTime and .plotInitialTime default to the run's
   ## start(sim), which at a later startTime lies before this start (scheduling then fails)
   bcParams <- c(params, fixed, list(growthInitialTime = startTime, .plotInitialTime = startTime))
-  sim <- SpaDES.core::simInitAndSpades(
-    times = list(start = startTime, end = startTime + horizon),
+  sim <- SpaDES.core::simInit(
+    times = list(start = startTime, end = startTime),
     modules = "Biomass_core",
     params = list(Biomass_core = bcParams),
     paths = list(modulePath = modulePath, inputPath = under("inputs"), outputPath = under("outputs"),
@@ -132,8 +152,36 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
                  rasterPath = under("raster"), terraPath = terraDir),
     objects = objects,
     outputs = data.frame(objectName = "cohortData", saveTime = startTime + saveTimes,
-                         eventPriority = 1, stringsAsFactors = FALSE),
-    debug = FALSE)
+                         eventPriority = 1, stringsAsFactors = FALSE))
+  ## the run's succession step: when the run reclassifies cohort ages at startTime (after its
+  ## growth that year), so does the sub-simulation, between its first and its later years
+  bcP <- SpaDES.core::P(sim, module = "Biomass_core")
+  step <- bcP$successionTimestep
+  reclassify <- step != 1 && startTime > runStart
+  if (reclassify && !isTRUE(all.equal((startTime - runStart) %% step, 0)))
+    stop("growFromCohorts: startTime ", startTime, " is not on the run's succession step: ",
+         "startTime - runStart (", runStart, ") must be a multiple of successionTimestep (", step,
+         ")", call. = FALSE)
+  ## the first year: t = 0 is saved (priority 1) before the year's growth
+  sim <- SpaDES.core::spades(sim, debug = FALSE)
+  if (reclassify) {
+    ## Biomass_core's own functions, as its cohortAgeReclassification event applies them (that
+    ## event skips the sub-simulation's start). SpaDES.core keeps a module's R/ functions in the
+    ## simList's module environment, sim$.mods$<module>, and exports no accessor for it; this is
+    ## how the pinned module's code is reached without copying it.
+    fns <- sim$.mods$Biomass_core
+    sim$cohortData <- fns$ageReclassification(
+      cohortData = sim$cohortData, successionTimestep = step, stage = "mainSimulation",
+      byGroups = bcP$cohortDefinitionCols)
+    ## (a Biomass_core without the cohortSquash parameter has no squashing either)
+    if (!is.null(bcP$cohortSquash) && !anyNA(bcP$cohortSquash))
+      sim$cohortData <- fns$squashCohortAges(
+        cohortData = sim$cohortData, squashInterval = bcP$cohortSquash[1],
+        successionTimestep = step, bandWidth = bcP$cohortSquash[-1],
+        byGroups = bcP$cohortDefinitionCols)
+  }
+  SpaDES.core::end(sim) <- startTime + horizon
+  sim <- SpaDES.core::spades(sim, debug = FALSE)
   saved <- SpaDES.core::outputs(sim)
   rm(list = ls(SpaDES.core::envir(sim), all.names = TRUE), envir = SpaDES.core::envir(sim))
   saved <- saved[saved$saved %in% TRUE, , drop = FALSE]

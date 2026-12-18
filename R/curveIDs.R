@@ -75,6 +75,19 @@ checkFromCohortsSettings <- function(p) {
   invisible(TRUE)
 }
 
+# checkSuccessionStep(): with landrFromCohorts, the plans (every ws3PeriodLength years from the
+# start) must fall on the run's Biomass_core succession steps (every successionTimestep years from
+# the start): growFromCohorts() makes the run's age reclassification of a plan year only there, and
+# stops at a plan off them. Checked at init so that a run does not stop at its second plan.
+# Stops, naming both values, unless ws3PeriodLength is a multiple of successionTimestep.
+checkSuccessionStep <- function(ws3PeriodLength, successionTimestep) {
+  if (!isTRUE(all.equal(as.numeric(ws3PeriodLength) %% as.numeric(successionTimestep), 0)))
+    stop("yieldCurves_LandR: at init: ws3PeriodLength (", ws3PeriodLength, ") must be a multiple ",
+         "of Biomass_core's successionTimestep (", successionTimestep, "): each plan's growth must ",
+         "start on the run's succession step", call. = FALSE)
+  invisible(TRUE)
+}
+
 # checkFromCohortsSchedule(): with landrFromCohorts, the settings that must agree with the modules
 # that read this module's outputs, when they are in the simulation.
 #   own:     this module's parameters (P(sim))

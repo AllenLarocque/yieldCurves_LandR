@@ -85,6 +85,10 @@ With `landrFromCohorts`, init also stops, naming the parameters:
   classes, below);
 * when biomass_ws3Harvest is in the simulation and its `ws3PeriodLength` differs from this module's
   (the events must fall on its plans);
+* when `ws3PeriodLength` is not a multiple of Biomass_core's `successionTimestep` (the run's, when
+  Biomass_core is in the simulation, else the default of the copy the events run). Each plan's growth
+  must start on the run's succession step (see `runStart` below), so without this check the run
+  would stop at its second plan;
 * when standInventory_LandR and biomass_ws3Harvest are both in the simulation and the order
   `fromCohorts` (priority 1) < `inventoryPriority` < `planPriority` does not hold. Each plan must
   read an inventory classified after this year's event; at equal priorities (both modules' default
@@ -102,7 +106,10 @@ priority 1: before standInventory_LandR's build (`inventoryPriority`) and biomas
 1. grows every pixel group on from its cohorts for `horizon` years (`growFromCohorts()`, below) in the
    run's Biomass_core, from `time(sim)`, with the run's Biomass_core parameters (`params(sim)$Biomass_core`
    without the settings `growFromCohorts()` fixes, among them `growthInitialTime` and
-   `.plotInitialTime`, which it sets to `time(sim)`);
+   `.plotInitialTime`, which it sets to `time(sim)`), and on the run's succession clock
+   (`runStart = start(sim)`: the run's age reclassification in the plan year is made in the
+   sub-simulation too, so young cohorts grow exactly as in the run; plan years must fall on the
+   run's succession steps, i.e. `ws3PeriodLength` a multiple of `successionTimestep`);
 2. puts each pixel group with pixels in a stratum: ecoregion x leading species (most B) x age class
    (its B-weighted mean age, `ageClassWidth` years per class);
 3. allots `nCurveGroups` groups to the strata in proportion to their pixels (largest remainder, at
@@ -164,8 +171,11 @@ cache and no parallel threads, and returns `data.table(pixelGroup, t, speciesCod
 (g/m2) of each species in each pixel group at `t` = 0, `saveInterval`, ..., `horizon` years from the
 start (`t = 0` is the input; a species whose cohorts have died has `B = 0`). `objects` are the run's
 objects that Biomass_core expects. Optional: `startTime` (the sub-simulation's start, for
-`speciesEcoregion` traits that change over time; young cohorts follow the sub-simulation's own
-succession clock) and `params`: the run's Biomass_core parameters that affect growth
+`speciesEcoregion` traits that change over time), `runStart` (the start of the run the cohorts come
+from, default `startTime`: when `startTime` is a later succession step of that run, the run's age
+reclassification in that year, after its growth, is applied with Biomass_core's own functions, so
+young cohorts grow as in the run continued; `startTime - runStart` must be a multiple of
+`successionTimestep`, else it stops) and `params`: the run's Biomass_core parameters that affect growth
 (`successionTimestep`, `sppEquivCol`, `growthAndMortalityDrivers`, ...), which the caller should pass;
 `params` may not set the fixed settings above, `growthInitialTime` / `.plotInitialTime` (both
 fixed to `startTime`) or `.saveInitialTime` / `.saveInterval` (it stops, naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's

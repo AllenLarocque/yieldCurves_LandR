@@ -214,3 +214,95 @@ test_that("startTime may carry time(sim)'s unit attribute: same result as the ba
   expect_identical(a, b)
   expect_error(grow(objs, startTime = NA_real_), "startTime")
 })
+
+# A Biomass_core run started at 2025 (successionTimestep 10, growth-only settings), run to just
+# before its 2035 succession step; its cohorts are then set young (age 5: regenerated since the last
+# step), so that the run's 2035 age reclassification matters. Returns the simList (to continue) and
+# what growFromCohorts() is given at the 2035 plan, as the fromCohorts event gives it.
+# `cohortSquash`: Biomass_core's parameter (NA: off); with it, each cohort also gets an older twin
+# (age 14, B 500), which the run's squashing at 2035 merges into it.
+youngContinuation <- function(d, cohortSquash = NA) {
+  objs <- lapply(growFixture(), function(x) if (is.data.frame(x)) data.table::copy(x) else x)
+  fixed <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
+                .plots = NULL, .useParallel = 1, .useCache = FALSE, successionTimestep = 10,
+                cohortSquash = cohortSquash)
+  s <- suppressMessages(SpaDES.core::simInit(
+    times = list(start = 2025, end = 2034), modules = "Biomass_core",
+    params = list(Biomass_core = fixed),
+    paths = list(modulePath = Sys.getenv("YCL_BIOMASS_CORE"), inputPath = file.path(d, "in"),
+                 outputPath = file.path(d, "out"), cachePath = file.path(d, "cache"),
+                 scratchPath = file.path(d, "scratch")),
+    objects = objs,
+    outputs = data.frame(objectName = "cohortData", saveTime = 2035:2045, eventPriority = 1,
+                         stringsAsFactors = FALSE)))
+  s <- suppressMessages(SpaDES.core::spades(s, debug = FALSE))
+  s$cohortData[, `:=`(age = 5L, B = 1000L)]
+  if (!anyNA(cohortSquash))
+    s$cohortData <- data.table::rbindlist(list(s$cohortData,
+                                               data.table::copy(s$cohortData)[, `:=`(age = 14L, B = 500L)]))
+  io <- SpaDES.core::inputObjects(module = "Biomass_core",
+                                  path = Sys.getenv("YCL_BIOMASS_CORE"))$Biomass_core$objectName
+  given <- mget(intersect(io, ls(SpaDES.core::envir(s))), envir = SpaDES.core::envir(s))
+  given <- lapply(given, function(x) if (is.data.frame(x)) data.table::copy(x) else x)
+  p <- SpaDES.core::params(s)$Biomass_core
+  list(sim = s, objects = given, params = p[setdiff(names(p), growFromCohortsReserved())])
+}
+
+# growFromCohorts() at the run's 2035 plan, against the run itself continued from the same state to
+# 2045: total B by pixel group and species at every year.
+expectAsContinuation <- function(cohortSquash = NA) {
+  d <- tempfile("continuation_")
+  on.exit(unlink(d, recursive = TRUE), add = TRUE)
+  old <- options(LandR.assertions = FALSE, spades.saveSimOnExit = FALSE)
+  on.exit(options(old), add = TRUE)
+  yc <- youngContinuation(d, cohortSquash)
+  res <- grow(yc$objects, horizon = 10L, saveInterval = 1L, startTime = 2035, runStart = 2025,
+              params = yc$params)
+  ## the run itself, continued from the same state to 2045
+  s <- yc$sim
+  SpaDES.core::end(s) <- 2045
+  s <- suppressMessages(SpaDES.core::spades(s, debug = FALSE))
+  saved <- SpaDES.core::outputs(s)
+  saved <- saved[saved$saved %in% TRUE, , drop = FALSE]
+  ref <- data.table::rbindlist(lapply(seq_len(nrow(saved)), function(i) {
+    cd <- readRDS(saved$file[i])
+    cd[, .(t = as.integer(saved$saveTime[i] - 2035), B = sum(B)),
+       by = .(pixelGroup, speciesCode = as.character(speciesCode))]
+  }))
+  expect_identical(sort(unique(ref$t)), 0:10)
+  for (tt in 0:10) {
+    a <- res[t == tt & B > 0, .(pixelGroup, speciesCode, B = as.numeric(B))]
+    b <- ref[t == tt, .(pixelGroup, speciesCode, B = as.numeric(B))]
+    data.table::setorder(a, pixelGroup, speciesCode)
+    data.table::setorder(b, pixelGroup, speciesCode)
+    expect_identical(a, b, info = paste("t =", tt))
+  }
+  ## t = 0 is the input cohorts (before the first year's growth)
+  expect_equal(res[t == 0L, sum(B)], sum(yc$objects$cohortData$B))
+  invisible(yc)
+}
+
+test_that("young cohorts at a plan on the run's succession step grow as the run continues", {
+  skipWithoutFixture()
+  expectAsContinuation()
+})
+
+test_that("the same with cohortSquash: the run's squashing in the plan year is made too", {
+  skipWithoutFixture()
+  yc <- expectAsContinuation(cohortSquash = c(10, 10))
+  expect_identical(as.numeric(yc$params$cohortSquash), c(10, 10))
+})
+
+test_that("a plan year off the run's succession step stops, naming both times", {
+  skipWithoutFixture()
+  expect_error(grow(startTime = 2030, runStart = 2025, params = list(successionTimestep = 10)),
+               "2030.*2025|2025.*2030")
+  expect_error(grow(startTime = 2030, runStart = 2025, params = list(successionTimestep = 10)),
+               "successionTimestep")
+  ## on the step, or at the run's start: no stop
+  expect_s3_class(grow(startTime = 2035, runStart = 2025, params = list(successionTimestep = 10)),
+                  "data.table")
+  expect_s3_class(grow(startTime = 2025, runStart = 2025, params = list(successionTimestep = 10)),
+                  "data.table")
+  expect_error(grow(startTime = 2025, runStart = 2030), "runStart")
+})
