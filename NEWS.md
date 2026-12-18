@@ -1,3 +1,16 @@
+# yieldCurves_LandR 0.1.2
+
+* New function `growFromCohorts()`: grows every pixel group of a running LandR simulation on from
+  its current cohorts (ages and biomass as they are) in a sub-simulation of the run's Biomass_core,
+  with no seeding and no disturbance, and returns the biomass of each pixel group and species every
+  `saveInterval` years up to the horizon. The run's random stream (`.Random.seed`), options and
+  objects are left as they were; files are written only to a temporary folder that is deleted
+  (terra's temporary rasters included). The run's growth settings are passed through `params`,
+  which may not change the fixed growth-only settings (no seeding, no plots, no cache, saving).
+  This is the first part of curves from cohorts (`landrFromCohorts`); nothing calls it yet.
+* New parameters `biomassCoreModule`, `horizon` and `saveInterval` (defaults `NA`) for curves from
+  cohorts. They are not used yet: runs at the defaults are unchanged.
+
 # yieldCurves_LandR 0.1.1
 
 * New outputs `standClassifier` and `curveFallbacks`, for biomass_ws3Harvest through

@@ -37,6 +37,9 @@ One curve per table, ages 0 to the table's last age.
 | `boudewynJurisdiction` | `"BC"` | Boudewyn `juris_id` for the species keys |
 | `boudewynEcozone` | `NA` | Boudewyn ecozone; `NA` uses each species' default from the lookup |
 | `minMerchAge` | `15L` | age below which volume is 0 |
+| `biomassCoreModule` | `NA` | not used yet (curves from cohorts): the run's pinned Biomass_core as `SpaDES.project::getModule()` takes it, fetched into this module's folder under `submodules/` |
+| `horizon` | `NA` | not used yet (curves from cohorts): years grown; `NA` is `ws3Horizon` x `ws3PeriodLength` of `.globals` |
+| `saveInterval` | `NA` | not used yet (curves from cohorts): years between kept states (the horizon is always kept); `NA` is `ws3PeriodLength` |
 
 Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` and
 `(landrMixFromBareGround, landrMixHeadstart)`. Any other pair stops at init, naming it.
@@ -64,7 +67,28 @@ Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` 
 Init checks, before any table is fetched, that every species of the tables has Boudewyn keys, and
 stops naming those that have none.
 
+## Growing pixel groups from their cohorts
+
+`growFromCohorts(objects, cohortData, pixelGroupMap, horizon, saveInterval, modulePath)` runs
+Biomass_core (the copy in `modulePath`) as a sub-simulation from the given cohorts as they are, with
+`seedingAlgorithm = "noSeeding"`, `vegLeadingProportion = 0`, `calcSummaryBGM = NULL`, no plots, no
+cache and no parallel threads, and returns `data.table(pixelGroup, t, speciesCode, B)`: the biomass
+(g/m2) of each species in each pixel group at `t` = 0, `saveInterval`, ..., `horizon` years from the
+start (`t = 0` is the input; a species whose cohorts have died has `B = 0`). `objects` are the run's
+objects that Biomass_core expects. Optional: `startTime` (the sub-simulation's start, for
+`speciesEcoregion` traits that change over time; young cohorts follow the sub-simulation's own
+succession clock) and `params`: the run's Biomass_core parameters that affect growth
+(`successionTimestep`, `sppEquivCol`, `growthAndMortalityDrivers`, ...), which the caller should pass;
+`params` may not set the fixed settings above or `.saveInitialTime` / `.saveInterval` (it stops,
+naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's
+objects as they were (also on error), turns `spades.useRequire` off for the call, and writes only under
+`outputDir`, a temporary folder it deletes (terra's temporary rasters included). Nothing calls it yet.
+
 ## Tests
 
 `tests/testthat` runs offline: reproducible's shared folder and URLs are blocked
-(`helper-isolation.R`) and the conversion tables are small copies of NFI Appendix 2 rows.
+(`helper-isolation.R`) and the conversion tables are small copies of NFI Appendix 2 rows. The tests of
+`growFromCohorts()` need Biomass_yieldTables' small simulation and a folder holding Biomass_core;
+they skip unless `YCL_SMALLSIM` (the path of Biomass_yieldTables'
+`tests/testthat/testdata/smallSimOut.rds`) and `YCL_BIOMASS_CORE` (the folder containing
+`Biomass_core/`) are set.
