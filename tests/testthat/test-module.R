@@ -16,7 +16,7 @@ run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
 
 test_that("metadata: version, parameters, inputs and the outputs", {
   md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
-  expect_identical(md$version, numeric_version("0.2.1"))
+  expect_identical(md$version, numeric_version("0.2.2"))
   expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier", "regenCurveMap"))
   expect_true(all(c("yieldTablesCumulative", "yieldTablesCumulativeHeadstart", "yieldTablesId",
                     "cohortData", "pixelGroupMap") %in% md$inputObjects$objectName))
@@ -43,7 +43,7 @@ test_that("init publishes a valid yieldCurves, one curve per table", {
   expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
   expect_identical(sort(unique(sim$yieldCurves$curveID)),
                    sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")))
-  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.2.1"))
+  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.2.2"))
   expect_identical(max(sim$yieldCurves$age), 100L)
 })
 
@@ -127,4 +127,22 @@ test_that("at the defaults no fromCohorts event is scheduled and regenCurveMap i
 test_that("landrFromCohorts without Biomass_core in the module path or biomassCoreModule stops", {
   expect_error(run(list(existingCurves = "landrFromCohorts", regenCurves = "landrMixFromBareGround")),
                "Biomass_core.*biomassCoreModule")
+})
+
+test_that("init publishes regenCurveMap with (landrMixFromBareGround, landrMixHeadstart), none with NA", {
+  sim <- run(list(regenCurves = "landrMixHeadstart"), list(yieldTablesCumulativeHeadstart = toyYieldTables()))
+  m <- sim$regenCurveMap
+  expect_s3_class(m, "data.table")
+  plain <- c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")
+  expect_identical(m$curveID, sort(plain))
+  expect_identical(m$regenCurveID, hsCurveID(m$curveID))
+  expect_true(all(c(m$curveID, m$regenCurveID) %in% sim$yieldCurves$curveID))
+  expect_false(anyDuplicated(m$curveID) > 0)
+  expect_null(run()$regenCurveMap)
+})
+
+test_that("init says how many plain curves map to a twin, a fallback, or nothing", {
+  expect_message(spades(makeSim(list(regenCurves = "landrMixHeadstart"),
+                                list(yieldTablesCumulativeHeadstart = toyYieldTables())), debug = FALSE),
+                 "regenCurveMap: 2 of 2 plain curves; 2 to their head-start twin")
 })

@@ -1,3 +1,15 @@
+# yieldCurves_LandR 0.2.2
+
+* With `existingCurves = "landrMixFromBareGround"` and `regenCurves = "landrMixHeadstart"`, init now
+  publishes `regenCurveMap`: each plain bare-ground curve maps to its head-start (`.hs`) twin (same
+  lead, species set and ecoregion), so biomass_ws3Harvest regenerates clear-cut stands on the
+  head-start curves. A curve without a twin maps to the head-start curve of its first fallback that
+  has one, else is left out of the map (it keeps its own curve); one init message gives the counts.
+  With `regenCurves = NA` there is still no `regenCurveMap`: defaults are unchanged.
+  Known limit: a clear-cut stand regrows on its `.hs` curve within the plan, but at the next plan the
+  bare-ground classifier classifies it by its cohorts onto the plain curve at its real age (with
+  `landrFromCohorts` regrown pixels stay on the `.hs` curve).
+
 # yieldCurves_LandR 0.2.1
 
 * Fix: a head-start curve's ID now carries the lead species of its plain twin (the table of the same
