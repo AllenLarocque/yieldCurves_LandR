@@ -16,7 +16,7 @@ run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
 
 test_that("metadata: version, parameters, inputs and the outputs", {
   md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
-  expect_identical(md$version, numeric_version("0.1.2"))
+  expect_identical(md$version, numeric_version("0.1.3"))
   expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier"))
   expect_true(all(c("yieldTablesCumulative", "yieldTablesCumulativeHeadstart", "yieldTablesId",
                     "cohortData", "pixelGroupMap") %in% md$inputObjects$objectName))
@@ -39,7 +39,7 @@ test_that("init publishes a valid yieldCurves, one curve per table", {
   expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
   expect_identical(sort(unique(sim$yieldCurves$curveID)),
                    sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")))
-  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.2"))
+  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.3"))
   expect_identical(max(sim$yieldCurves$age), 100L)
 })
 
