@@ -1,3 +1,13 @@
+# yieldCurves_LandR 0.2.1
+
+* Fix: a head-start curve's ID now carries the lead species of its plain twin (the table of the same
+  `yieldTableIndex`), so `hsCurveID(<plain ID>)` always names the twin. Before, the lead was the
+  head-start table's own peak lead, and when the head start changed which species leads, the `.hs`
+  curve did not match its plain curve's ID: the from-cohorts `regenCurveMap` and classifier then
+  missed the twin and fell back to another curve. The lead in an ID is only a label: the volume
+  conversion of a head-start curve still uses its own table's peak lead (`leadFixed`), so volumes are
+  unchanged. Runs without a lead change (and without `landrMixHeadstart`) are unchanged.
+
 # yieldCurves_LandR 0.2.0
 
 * Curves from cohorts: `existingCurves = "landrFromCohorts"` is built, with `regenCurves` either

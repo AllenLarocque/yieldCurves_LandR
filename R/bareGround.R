@@ -8,6 +8,11 @@
 #   keysArgs:    list(jurisdiction =, ecozone =) for biomassVolumeConversion::boudewynKeys()
 #                (defaults "BC" and NA, the lookup's ecozone)
 #   headstart:   the tables are head-start tables: ".hs" is added to the set of each ID
+#   plainTables: with `headstart`, the plain tables (same columns): the lead written in a head-start ID
+#                is the peak lead of the plain table of the same yieldTableIndex, so that
+#                hsCurveID(plain ID) always names the twin. The lead is a label: the volume
+#                conversion (leadFixed) keeps the head-start table's own peak lead. NULL: the
+#                table's own lead. Stops on a head-start table with no plain one.
 #   source:      the `source` column (the module passes "yieldCurves_LandR <version>")
 # Ages run 0..max(age) of each table with no gap; a table without an age-0 row gets one (0 biomass),
 # and a species absent at an age counts as 0 there. `biomass` is Mg/ha (g/m2 / 100); `native` is
@@ -15,7 +20,8 @@
 # column `lowConfidence` is kept. Stops, naming the tables or species, on a table without an
 # ecoregion, on two tables with the same curveID, and on a species without Boudewyn keys.
 bareGroundCurves <- function(yieldTables, ecoregionOf, volumeRule, keysArgs, method, tables,
-                             minMerchAge, headstart = FALSE, source = "yieldCurves_LandR") {
+                             minMerchAge, headstart = FALSE, source = "yieldCurves_LandR",
+                             plainTables = NULL) {
   yt <- data.table::as.data.table(yieldTables)
   miss <- setdiff(c("yieldTableIndex", "speciesCode", "age", "biomass"), names(yt))
   if (length(miss)) stop("yieldTables lacks the column(s): ", paste(miss, collapse = ", "), call. = FALSE)
@@ -60,7 +66,19 @@ bareGroundCurves <- function(yieldTables, ecoregionOf, volumeRule, keysArgs, met
   info[, `:=`(curveKey = as.character(yieldTableIndex),
               ecoregion = as.character(er$ecoregionGroup[match(yieldTableIndex, er$yieldTableIndex)]))]
   info[, lead := lead$lead[match(curveKey, lead$curveID)]]
-  info[, curveID := bareGroundCurveID(lead, set, ecoregion, headstart = headstart)]
+  idLead <- info$lead
+  if (headstart && !is.null(plainTables)) {
+    pt <- data.table::as.data.table(plainTables)
+    noPlain <- setdiff(info$yieldTableIndex, pt$yieldTableIndex)
+    if (length(noPlain))
+      stop("head-start table ", paste(utils::head(noPlain, 5L), collapse = ", "),
+           " has no plain counterpart in the plain tables (same yieldTableIndex)", call. = FALSE)
+    pt <- pt[yieldTableIndex %in% info$yieldTableIndex]
+    pl <- peakLead(data.table::data.table(curveID = as.character(pt$yieldTableIndex), age = as.integer(pt$age),
+                                          speciesCode = as.character(pt$speciesCode), biomass_gm2 = pt$biomass))
+    idLead <- pl$lead[match(info$curveKey, pl$curveID)]
+  }
+  info[, curveID := bareGroundCurveID(idLead, set, ecoregion, headstart = headstart)]
   dup <- info[curveID %in% curveID[duplicated(curveID)]]
   if (nrow(dup))
     stop("tables give the same curveID '", dup$curveID[1L], "': ", what, "s ",
