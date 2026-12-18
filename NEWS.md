@@ -1,3 +1,12 @@
+# yieldCurves_LandR 0.1.3
+
+* Fix: `growFromCohorts()` with `startTime = time(sim)` (a number with a unit attribute) ran its
+  sub-simulation past its end without stopping; the attribute is now dropped.
+* Fix: `growFromCohorts()` at a `startTime` after the run's start failed when given the run's
+  Biomass_core parameters: their `growthInitialTime` and `.plotInitialTime` (the run's start) lie
+  before the sub-simulation's start. Both are now fixed to `startTime`, and `params` may not name
+  them (it stops, naming them; a caller drops them from the run's parameters).
+
 # yieldCurves_LandR 0.1.2
 
 * New function `growFromCohorts()`: grows every pixel group of a running LandR simulation on from

@@ -37,11 +37,14 @@
 #'   `startTime + successionTimestep`, age-1 cohorts aged only then, `lastReg` set to 0 at init.
 #'   Cohorts younger than `successionTimestep + 1` therefore follow that clock, not the run's,
 #'   and can be aged in a different phase than the run would age them; older cohorts are not
-#'   affected.
+#'   affected. `time(sim)` may be passed as it is (its unit attribute is dropped).
 #' @param params named list of further Biomass_core parameters (the run's; see above). It may not
 #'   name the fixed settings `seedingAlgorithm` ("noSeeding"), `vegLeadingProportion` (0),
 #'   `calcSummaryBGM` (NULL), `.plots` (NULL), `.useParallel` (1), `.useCache` (FALSE),
-#'   `.saveInitialTime` or `.saveInterval`: the call stops, naming them.
+#'   `growthInitialTime` and `.plotInitialTime` (`startTime`), `.saveInitialTime` or `.saveInterval`:
+#'   the call stops, naming them. A caller passing the run's parameters drops these names first
+#'   (the run's `growthInitialTime` and `.plotInitialTime` are its own start, before a later
+#'   `startTime`).
 #' @return data.table(pixelGroup, t, speciesCode (character), B): biomass (g/m2) summed over the
 #'   cohorts of each species, `t` years from the start (0, saveInterval, ..., horizon). Every
 #'   (pixelGroup, speciesCode) of `t = 0` has a row at every `t`; B is 0 once its cohorts have died.
@@ -60,7 +63,7 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   ## settings that make this a growth-only run; params may not change them
   fixed <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
                 .plots = NULL, .useParallel = 1, .useCache = FALSE)
-  reserved <- c(names(fixed), ".saveInitialTime", ".saveInterval")
+  reserved <- c(names(fixed), "growthInitialTime", ".plotInitialTime", ".saveInitialTime", ".saveInterval")
   if (!is.list(params) || (length(params) && is.null(names(params))))
     stop("growFromCohorts: params must be a named list of Biomass_core parameters", call. = FALSE)
   clash <- intersect(names(params), reserved)
@@ -70,6 +73,11 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   if (file.exists(outputDir))
     stop("growFromCohorts: outputDir ", outputDir, " exists already", call. = FALSE)
 
+  if (length(startTime) != 1L || !is.numeric(startTime) || !is.finite(startTime))
+    stop("growFromCohorts: startTime must be a single finite number", call. = FALSE)
+  ## a bare number: time(sim) carries a unit attribute, with which the sub-simulation's times are
+  ## not read as years and it does not stop at its end
+  startTime <- as.numeric(startTime)
   force(objects); force(cohortData); force(pixelGroupMap)
   loadNamespace("SpaDES.core")  # its .onLoad sets the spades.* options that are saved below
 
@@ -111,7 +119,10 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   objects$pixelGroupMap <- terra::deepcopy(pixelGroupMap)  # Biomass_core writes 0s into its map
 
   saveTimes <- unique(c(seq(0L, horizon, by = saveInterval), horizon))
-  bcParams <- c(params, fixed)
+  ## growth (and Biomass_core's first map event, scheduled even without plots) starts at the
+  ## sub-simulation's start: the run's growthInitialTime and .plotInitialTime default to the run's
+  ## start(sim), which at a later startTime lies before this start (scheduling then fails)
+  bcParams <- c(params, fixed, list(growthInitialTime = startTime, .plotInitialTime = startTime))
   sim <- SpaDES.core::simInitAndSpades(
     times = list(start = startTime, end = startTime + horizon),
     modules = "Biomass_core",

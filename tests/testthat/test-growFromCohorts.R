@@ -57,32 +57,35 @@ test_that("t = 0 holds the input cohorts summed by pixel group and species", {
   expect_false(isTRUE(all.equal(res[t == 0L, sum(B)], res[t == 10L, sum(B)])))
 })
 
-test_that("B equals a plain simInitAndSpades() of the same Biomass_core at every saved t", {
-  skipWithoutFixture()
+# A plain simInitAndSpades() of the same Biomass_core from `start` for 10 years, with the
+# growth-only settings and `params`; cohortData summed by pixel group and species at start + 0, 5, 10.
+plainRun <- function(start = 0, params = list()) {
   objs <- lapply(growFixture(), function(x) if (is.data.frame(x)) data.table::copy(x) else x)
-  res <- grow()
   d <- tempfile("plainBiomassCore_")
   on.exit(unlink(d, recursive = TRUE), add = TRUE)
   old <- options(LandR.assertions = FALSE, spades.saveSimOnExit = FALSE)
   on.exit(options(old), add = TRUE)
+  fixed <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
+                .plots = NULL, .useParallel = 1, .useCache = FALSE)
   out <- suppressMessages(SpaDES.core::simInitAndSpades(
-    times = list(start = 0, end = 10), modules = "Biomass_core",
-    params = list(Biomass_core = list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0,
-                                      calcSummaryBGM = NULL, .plots = NULL, .useParallel = 1,
-                                      .useCache = FALSE)),
+    times = list(start = start, end = start + 10), modules = "Biomass_core",
+    params = list(Biomass_core = c(params[setdiff(names(params), names(fixed))], fixed)),
     paths = list(modulePath = Sys.getenv("YCL_BIOMASS_CORE"), inputPath = file.path(d, "in"),
                  outputPath = file.path(d, "out"), cachePath = file.path(d, "cache"),
                  scratchPath = file.path(d, "scratch")),
     objects = objs,
-    outputs = data.frame(objectName = "cohortData", saveTime = c(0, 5, 10), eventPriority = 1,
+    outputs = data.frame(objectName = "cohortData", saveTime = start + c(0, 5, 10), eventPriority = 1,
                          stringsAsFactors = FALSE),
     debug = FALSE))
   saved <- SpaDES.core::outputs(out)
-  ref <- data.table::rbindlist(lapply(seq_len(nrow(saved)), function(i) {
+  data.table::rbindlist(lapply(seq_len(nrow(saved)), function(i) {
     cd <- readRDS(saved$file[i])
-    cd[, .(t = as.integer(saved$saveTime[i]), B = sum(B)),
+    cd[, .(t = as.integer(saved$saveTime[i] - start), B = sum(B)),
        by = .(pixelGroup, speciesCode = as.character(speciesCode))]
   }))
+}
+
+expectSameAsPlain <- function(res, ref) {
   for (tt in c(0L, 5L, 10L)) {
     a <- res[t == tt & B > 0, .(pixelGroup, speciesCode, B)]
     b <- ref[t == tt, .(pixelGroup, speciesCode, B)]
@@ -90,6 +93,38 @@ test_that("B equals a plain simInitAndSpades() of the same Biomass_core at every
     data.table::setorder(b, pixelGroup, speciesCode)
     expect_equal(a, b, ignore_attr = TRUE, info = paste("t =", tt))
   }
+}
+
+test_that("B equals a plain simInitAndSpades() of the same Biomass_core at every saved t", {
+  skipWithoutFixture()
+  expectSameAsPlain(grow(), plainRun())
+})
+
+test_that("the run's own Biomass_core parameters (growthInitialTime = its start) at a later startTime", {
+  skipWithoutFixture()
+  ## the parameter list a run started at 0 holds for Biomass_core: growthInitialTime is 0
+  d <- tempfile("runParams_")
+  on.exit(unlink(d, recursive = TRUE), add = TRUE)
+  objs <- lapply(growFixture(), function(x) if (is.data.frame(x)) data.table::copy(x) else x)
+  s <- suppressMessages(SpaDES.core::simInit(
+    times = list(start = 0, end = 10), modules = "Biomass_core",
+    paths = list(modulePath = Sys.getenv("YCL_BIOMASS_CORE"), inputPath = file.path(d, "in"),
+                 outputPath = file.path(d, "out"), cachePath = file.path(d, "cache"),
+                 scratchPath = file.path(d, "scratch")),
+    objects = objs))
+  runParams <- SpaDES.core::params(s)$Biomass_core
+  expect_equal(as.numeric(runParams$growthInitialTime), 0)
+  ## growthInitialTime is fixed: naming it stops
+  expect_error(grow(params = runParams["growthInitialTime"], startTime = 5), "growthInitialTime")
+  ## the caller drops the fixed names, as the fromCohorts event does; growth starts at startTime
+  reserved <- c("seedingAlgorithm", "vegLeadingProportion", "calcSummaryBGM", ".plots", ".useParallel",
+                ".useCache", "growthInitialTime", ".plotInitialTime", ".saveInitialTime", ".saveInterval")
+  kept <- runParams[setdiff(names(runParams), reserved)]
+  res <- grow(params = kept, startTime = 5)
+  expectSameAsPlain(res, plainRun(start = 5, params = c(kept, list(growthInitialTime = 5,
+                                                                   .plotInitialTime = 5))))
+  ## and the growth happened: total biomass changes over the horizon
+  expect_false(isTRUE(all.equal(res[t == 0L, sum(B)], res[t == 10L, sum(B)])))
 })
 
 test_that("a species whose cohorts all die stays with B = 0 until the horizon", {
@@ -176,6 +211,8 @@ test_that("params cannot override the fixed settings: it stops, naming them", {
   expect_error(grow(objs, params = list(seedingAlgorithm = "wardDispersal")), "seedingAlgorithm")
   expect_error(grow(objs, params = list(.plots = "png", successionTimestep = 1)), "\\.plots")
   expect_error(grow(objs, params = list(.saveInterval = 1)), "\\.saveInterval")
+  expect_error(grow(objs, params = list(growthInitialTime = 0)), "growthInitialTime")
+  expect_error(grow(objs, params = list(.plotInitialTime = 0)), "\\.plotInitialTime")
   ## other growth settings pass through
   expect_s3_class(grow(objs, params = list(successionTimestep = 1)), "data.table")
 })
@@ -188,4 +225,14 @@ test_that("bad horizon or saveInterval stops, naming the argument", {
   expect_error(g(0L, 5L), "horizon")
   expect_error(g(10L, 0L), "saveInterval")
   expect_error(g(10L, 2.5), "saveInterval")
+})
+
+test_that("startTime may carry time(sim)'s unit attribute: same result as the bare number", {
+  skipWithoutFixture()
+  objs <- growFixture()
+  ## before the fix, the sub-simulation did not stop at its end with such a startTime
+  a <- grow(objs, startTime = structure(3, unit = "year"))
+  b <- grow(objs, startTime = 3)
+  expect_identical(a, b)
+  expect_error(grow(objs, startTime = NA_real_), "startTime")
 })

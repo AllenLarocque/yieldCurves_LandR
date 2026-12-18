@@ -79,8 +79,8 @@ objects that Biomass_core expects. Optional: `startTime` (the sub-simulation's s
 `speciesEcoregion` traits that change over time; young cohorts follow the sub-simulation's own
 succession clock) and `params`: the run's Biomass_core parameters that affect growth
 (`successionTimestep`, `sppEquivCol`, `growthAndMortalityDrivers`, ...), which the caller should pass;
-`params` may not set the fixed settings above or `.saveInitialTime` / `.saveInterval` (it stops,
-naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's
+`params` may not set the fixed settings above, `growthInitialTime` / `.plotInitialTime` (both
+fixed to `startTime`) or `.saveInitialTime` / `.saveInterval` (it stops, naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's
 objects as they were (also on error), turns `spades.useRequire` off for the call, and writes only under
 `outputDir`, a temporary folder it deletes (terra's temporary rasters included). Nothing calls it yet.
 
