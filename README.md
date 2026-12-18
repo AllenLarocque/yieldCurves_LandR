@@ -19,7 +19,8 @@ From bare ground: one curve per table, ages 0 to the table's last age.
 
 * **curveID**: `<lead>|<set>|<ecoregion>`, e.g. `Pinu_con|Pice_gla+Pinu_con+Popu_tre|3_210`. The set
   is the table's species, sorted, joined by `+`; a head-start curve's set ends in `.hs`. The lead is
-  the species with most biomass at the table's peak total biomass (ties alphabetical). The ecoregion
+  the species with most biomass at the table's peak total biomass (ties alphabetical); a head-start
+  curve carries its plain twin's lead (same table), so the two IDs differ only by `.hs`. The ecoregion
   is the `ecoregionGroup` of the pixels the table starts (`yieldTablesId`, pixels whose pixel group
   has cohorts); init stops naming a table with pixels in two ecoregions or in none, and an ecoregion
   or species containing white space, `?`, `|` (or `+` in a species).
