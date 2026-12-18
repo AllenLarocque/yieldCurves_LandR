@@ -7,13 +7,15 @@ from bare ground, one table per ecoregion and species set) into volume curves wi
 them as `yieldCurves` in the shared schema of `integrationSchemas` (the same slot as
 `yieldCurves_FEMIC`).
 
-This version (0.1.0) makes the curves from bare ground: `landrMixFromBareGround`, and with
-`regenCurves = "landrMixHeadstart"` the head-start tables as well. `landrFromCohorts` is not built
-yet; init stops if it is asked for.
+It makes the curves from bare ground (`landrMixFromBareGround`, and with
+`regenCurves = "landrMixHeadstart"` the head-start tables as well) and, since 0.2.0, from the
+cohorts (`existingCurves = "landrFromCohorts"`): at each ws3 plan every pixel group is grown on from
+its cohorts and the grown curves are grouped into at most `nCurveGroups` curves (see
+[Curves from cohorts](#curves-from-cohorts)).
 
 ## Curves
 
-One curve per table, ages 0 to the table's last age.
+From bare ground: one curve per table, ages 0 to the table's last age.
 
 * **curveID**: `<lead>|<set>|<ecoregion>`, e.g. `Pinu_con|Pice_gla+Pinu_con+Popu_tre|3_210`. The set
   is the table's species, sorted, joined by `+`; a head-start curve's set ends in `.hs`. The lead is
@@ -30,19 +32,25 @@ One curve per table, ages 0 to the table's last age.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `existingCurves` | `"landrMixFromBareGround"` | curves for existing stands: `landrMixFromBareGround`, or `landrFromCohorts` (not built yet) |
+| `existingCurves` | `"landrMixFromBareGround"` | curves for existing stands: `landrMixFromBareGround`, or `landrFromCohorts` (curves from cohorts, remade at each plan) |
 | `regenCurves` | `NA` | curves for regenerating stands: `NA`, `landrMixFromBareGround`, `landrMixHeadstart` |
 | `volumeRule` | `"leadFixed"` | `leadFixed`: the stand's total biomass is converted with the keys of one leading species per curve (today's behaviour); `leadEachAge`: with the species leading at each age; `perSpecies`: each species converted with its own keys, volumes summed (for comparison) |
 | `volumeConversion` | `"boudewynSplit"` | a biomassVolumeConversion method with direction `toVolume` |
 | `boudewynJurisdiction` | `"BC"` | Boudewyn `juris_id` for the species keys |
 | `boudewynEcozone` | `NA` | Boudewyn ecozone; `NA` uses each species' default from the lookup |
 | `minMerchAge` | `15L` | age below which volume is 0 |
-| `biomassCoreModule` | `NA` | not used yet (curves from cohorts): the run's pinned Biomass_core as `SpaDES.project::getModule()` takes it, fetched into this module's folder under `submodules/` |
-| `horizon` | `NA` | not used yet (curves from cohorts): years grown; `NA` is `ws3Horizon` x `ws3PeriodLength` of `.globals` |
-| `saveInterval` | `NA` | not used yet (curves from cohorts): years between kept states (the horizon is always kept); `NA` is `ws3PeriodLength` |
+| `biomassCoreModule` | `NA` | curves from cohorts: the run's pinned Biomass_core as `SpaDES.project::getModule()` takes it (e.g. `"PredictiveEcology/Biomass_core@<commit>"`). Used only when no folder of the module path holds `Biomass_core/` (a run with Biomass_core in its module path uses that copy); it is then fetched at init into this module's folder under `submodules/`. With neither, init stops |
+| `horizon` | `NA` | curves from cohorts: years grown at each plan; `NA` is `ws3Horizon` x `ws3PeriodLength` |
+| `saveInterval` | `NA` | curves from cohorts: years between kept states, the points of the curves (the horizon is always kept); `NA` is `ws3PeriodLength` |
+| `nCurveGroups` | `1000L` | curves from cohorts: the most curves the grown pixel groups are grouped into (the ws3 model holds these plus the regenerated-stand curves) |
+| `ageClassWidth` | `10L` | curves from cohorts: years per age class of the strata |
+| `ws3PeriodLength` | `10L` | curves from cohorts: years between plans, so between `fromCohorts` events; set it as biomass_ws3Harvest's (harvestIntegration passes it in `.globals`) |
+| `ws3Horizon` | `10L` | curves from cohorts: ws3's horizon in periods, as biomass_ws3Harvest's; with `ws3PeriodLength`, the default `horizon` |
 
-Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` and
-`(landrMixFromBareGround, landrMixHeadstart)`. Any other pair stops at init, naming it.
+Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)`,
+`(landrMixFromBareGround, landrMixHeadstart)`, `(landrFromCohorts, landrMixFromBareGround)` and
+`(landrFromCohorts, landrMixHeadstart)`. Any other pair stops at init, naming it; `landrFromCohorts`
+needs regenerated-stand curves, since a from-cohorts curve starts at its stands' current age.
 
 ## Inputs
 
@@ -51,21 +59,71 @@ Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` 
 | `yieldTablesCumulative` | data.table | `yieldTableIndex`, `speciesCode`, `age`, `biomass` (g/m2) |
 | `yieldTablesCumulativeHeadstart` | data.table | optional; needed for `regenCurves = "landrMixHeadstart"`; same `yieldTableIndex` values as the plain tables (init stops on a head-start table with no plain one) |
 | `yieldTablesId` | data.table | `pixelIndex`, `yieldTableIndex` |
-| `cohortData`, `pixelGroupMap` | data.table, SpatRaster | the cohorts at the start; give each table its ecoregion |
+| `cohortData`, `pixelGroupMap` | data.table, SpatRaster | the cohorts at the start; give each table its ecoregion. With `landrFromCohorts`, read again at every `fromCohorts` event |
+| Biomass_core's other inputs | | with `landrFromCohorts`: `species`, `speciesEcoregion`, `ecoregionMap`, ... as the run holds them (every object Biomass_core expects that is in the simList), handed to the sub-simulation |
 | `volumeTables` | list | optional; the conversion tables (`biomassVolumeConversion::merchVolumeTables()`); when `NULL` they are fetched with `prepInputs()` into `inputPath(sim)` |
 
 ## Outputs
 
 | Object | Class | Use |
 |---|---|---|
-| `yieldCurves` | data.table | `integrationSchemas::yieldCurvesColumns()` plus `lowConfidence` |
+| `yieldCurves` | data.table | `integrationSchemas::yieldCurvesColumns()` plus `lowConfidence`. With `landrFromCohorts`, re-published at every `fromCohorts` event: the from-cohorts curves and all the bare-ground (and head-start) curves |
 | `standClassifier` | function | `standClassifier(standInventory, cohortData, pixelGroupMap)` for standInventory_LandR: fills `stratum` and `curveID` (the same value, `<lead>\|<set>\|<ecoregion>`) from each pixel's species set (every species with a cohort in its pixel group, B = 0 included, as Biomass_yieldTables builds its tables; the lead is the species with most B, ties alphabetical) and ecoregion; NA where `leadingSpecies` or `age` is NA. It reads the cohorts and pixel groups it is given, so renumbered pixel groups and succession are followed. It assigns plain curve IDs only, never head-start (`.hs`) ones. A set with no table gets an ID that is not among the curves, which the fallbacks resolve. Stops, naming the count and pixel indices, on a pixel with a leading species and an age whose pixel group is 0 or has no cohort (an upstream contract violation), and at construction on two plain curves with the same ecoregion and species set. |
-| `curveFallbacks` | function | `function(curveID, available)` for `integrationSchemas::resolveCurves(fallbacks = )`: the plain curves of the same ecoregion, by descending species-set overlap (no shared species scores 0, last) (intersection over union; ties: same leading species, larger starting area, then ID; reason `species set`), then the same set in other ecoregions (reason `ecoregion`). Never a head-start curve; none for a head-start ID. |
+| `curveFallbacks` | function | `function(curveID, available)` for `integrationSchemas::resolveCurves(fallbacks = )`: the plain curves of the same ecoregion, by descending species-set overlap (no shared species scores 0, last) (intersection over union; ties: same leading species, larger starting area, then ID; reason `species set`), then the same set in other ecoregions (reason `ecoregion`). Never a head-start curve; none for a head-start ID. With `landrFromCohorts`, only bare-ground curves are offered, and a from-cohorts ID has none. |
+| `regenCurveMap` | data.table | `landrFromCohorts` only: `curveID`, `regenCurveID`, one row per from-cohorts curve, for biomass_ws3Harvest (clear-cut stands of `curveID` regenerate on `regenCurveID`); see below |
 
 ## Init checks
 
-Init checks, before any table is fetched, that every species of the tables has Boudewyn keys, and
-stops naming those that have none.
+Init checks, before any table is fetched, that every species of the tables (and, with
+`landrFromCohorts`, of `cohortData`) has Boudewyn keys, and stops naming those that have none.
+
+## Curves from cohorts
+
+With `existingCurves = "landrFromCohorts"`, init makes the bare-ground (and head-start) curves as
+above and schedules the event `fromCohorts` at the start and every `ws3PeriodLength` years, at
+priority 1: before standInventory_LandR's build and biomass_ws3Harvest's `ws3Plan` (both at 2). The
+event:
+
+1. grows every pixel group on from its cohorts for `horizon` years (`growFromCohorts()`, below) in the
+   run's Biomass_core, from `time(sim)`, with the run's Biomass_core parameters (`params(sim)$Biomass_core`
+   without the fixed growth-only settings);
+2. puts each pixel group with pixels in a stratum: ecoregion x leading species (most B) x age class
+   (its B-weighted mean age, `ageClassWidth` years per class);
+3. allots `nCurveGroups` groups to the strata in proportion to their pixels (largest remainder, at
+   least one each; it stops, naming the number needed, if there are more strata), and groups the
+   pixel groups of each stratum on their total biomass at every saved year with `stats::kmeans()`
+   (Hartigan-Wong, 50 iterations, starting centres at evenly spaced quantiles of biomass at the
+   horizon: no random draw); a stratum with no more distinct trajectories than groups gives each its
+   own;
+4. makes one curve per group: each species' biomass is the pixel-weighted mean of the members', placed
+   at ages `a0 + t` (`a0` the members' pixel-weighted mean age, rounded), plus age 0 with the `t = 0`
+   values, and converted to volume by `volumeRule` as the bare-ground curves are. The ID is
+   `<lead>|a<a0, 3 digits>g<n>|<ecoregion>`, e.g. `Pinu_con|a085g03|3_210` (`n` numbers the groups of
+   the ecoregion);
+5. publishes `yieldCurves` (these curves and all the bare-ground ones), records in the classifier the
+   curve of each pixel (by `pixelIndex`: pixel groups are renumbered every year), and publishes
+   `regenCurveMap`.
+
+The event leaves the run's random stream (`.Random.seed`) as it found it.
+
+**Classifier.** A pixel gets the curve it had at the last `fromCohorts` event. A pixel that had no
+cohorts then (regrown since) gets its bare-ground curve (as with `landrMixFromBareGround`); with
+`regenCurves = "landrMixHeadstart"` its head-start curve (`.hs`, of its set or of its first fallback
+with one), since that is the curve a regenerated stand was sent to. Before the first event every pixel gets its
+bare-ground curve (at the default priorities no inventory is built before it).
+
+**regenCurveMap.** Each from-cohorts curve maps to the bare-ground curve of the (ecoregion, species
+set) holding most of its pixels (ties: first by ID); a set with no table takes its first fallback;
+`.hs` with `landrMixHeadstart`. The event stops, naming the curve, if none exists. biomass_ws3Harvest
+then sends the curve's clear-cut stands to that curve (biomass_ws3Harvest 0.4.0, `curveSource =
+"yieldCurves"`).
+
+**Costs.** One Biomass_core run over `horizon` years per plan, as long as the run's own growth over
+those years (design estimate for TSA 40: about 7 s a year, so about 12 minutes per plan for a 100-year
+horizon); memory for one saved `cohortData` per `saveInterval` (TSA 40: about 20 MB each). The
+grouping is small next to that. On Biomass_yieldTables' small fixture (44 pixel groups), one event
+takes about 4 s. ws3 holds `nCurveGroups` + the regenerated-stand curves as development types; the
+from-cohorts IDs change at every plan.
 
 ## Growing pixel groups from their cohorts
 
@@ -82,13 +140,14 @@ succession clock) and `params`: the run's Biomass_core parameters that affect gr
 `params` may not set the fixed settings above, `growthInitialTime` / `.plotInitialTime` (both
 fixed to `startTime`) or `.saveInitialTime` / `.saveInterval` (it stops, naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's
 objects as they were (also on error), turns `spades.useRequire` off for the call, and writes only under
-`outputDir`, a temporary folder it deletes (terra's temporary rasters included). Nothing calls it yet.
+`outputDir`, a temporary folder it deletes (terra's temporary rasters included). `startTime` may be
+`time(sim)` as it is (its unit attribute is dropped). The `fromCohorts` event calls it.
 
 ## Tests
 
 `tests/testthat` runs offline: reproducible's shared folder and URLs are blocked
 (`helper-isolation.R`) and the conversion tables are small copies of NFI Appendix 2 rows. The tests of
-`growFromCohorts()` need Biomass_yieldTables' small simulation and a folder holding Biomass_core;
+`growFromCohorts()` and of the `fromCohorts` event need Biomass_yieldTables' small simulation and a folder holding Biomass_core;
 they skip unless `YCL_SMALLSIM` (the path of Biomass_yieldTables'
 `tests/testthat/testdata/smallSimOut.rds`) and `YCL_BIOMASS_CORE` (the folder containing
 `Biomass_core/`) are set.

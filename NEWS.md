@@ -1,3 +1,24 @@
+# yieldCurves_LandR 0.2.0
+
+* Curves from cohorts: `existingCurves = "landrFromCohorts"` is built, with `regenCurves` either
+  `"landrMixFromBareGround"` or `"landrMixHeadstart"` (`landrFromCohorts` with `NA` stops at init: a
+  from-cohorts curve starts at its stands' current age, so regenerated stands need their own
+  curves). New event `fromCohorts`, at the start and every `ws3PeriodLength` years, priority 1: every
+  pixel group is grown on from its cohorts in the run's Biomass_core (`growFromCohorts()`, from
+  `time(sim)`, with the run's Biomass_core parameters), the grown pixel groups are grouped within
+  ecoregion x leading species x age class into at most `nCurveGroups` curves
+  (`<lead>|a<age>g<n>|<ecoregion>`), and `yieldCurves` (these and the bare-ground curves),
+  `standClassifier` and the new output `regenCurveMap` are re-published. The run's random stream is
+  left as found.
+* The classifier keeps each pixel's curve by `pixelIndex`; pixels without cohorts at the last event
+  get their bare-ground curve (the head-start one with `landrMixHeadstart`). With `landrFromCohorts`
+  the fallbacks offer bare-ground curves only.
+* New parameters `nCurveGroups` (1000), `ageClassWidth` (10), `ws3PeriodLength` (10), `ws3Horizon`
+  (10); `biomassCoreModule`, `horizon` and `saveInterval` are now used (with `landrFromCohorts`).
+  Biomass_core is taken from the module path when it is there, else fetched from `biomassCoreModule`.
+* At the defaults (`landrMixFromBareGround`) runs are unchanged: same curves, classifier and
+  fallbacks, no `regenCurveMap`, no new event.
+
 # yieldCurves_LandR 0.1.3
 
 * Fix: `growFromCohorts()` with `startTime = time(sim)` (a number with a unit attribute) ran its

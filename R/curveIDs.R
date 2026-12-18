@@ -37,7 +37,10 @@ bareGroundCurveID <- function(lead, set, ecoregion, headstart = FALSE) {
 }
 
 # checkCurveSettings(): the existingCurves / regenCurves pair of the module. Stops on a value that
-# is not allowed, on a pair that is not supported, and on landrFromCohorts (not built yet).
+# is not allowed and on a pair that is not supported: (landrMixFromBareGround, NA),
+# (landrMixFromBareGround, landrMixHeadstart), (landrFromCohorts, landrMixFromBareGround) and
+# (landrFromCohorts, landrMixHeadstart) are (landrFromCohorts needs regenerated-stand curves: a
+# from-cohorts curve starts at its stands' current age).
 # Returns list(headstart =) : are head-start curves wanted?
 checkCurveSettings <- function(existingCurves, regenCurves) {
   one <- function(x, nm, allowed, naOk) {
@@ -48,12 +51,26 @@ checkCurveSettings <- function(existingCurves, regenCurves) {
   }
   one(existingCurves, "existingCurves", c("landrMixFromBareGround", "landrFromCohorts"), FALSE)
   one(regenCurves, "regenCurves", c("landrMixFromBareGround", "landrMixHeadstart"), TRUE)
-  if (identical(existingCurves, "landrFromCohorts") || identical(regenCurves, "landrFromCohorts"))
-    stop("existingCurves = \"landrFromCohorts\" is not built yet", call. = FALSE)
-  if (!(identical(existingCurves, "landrMixFromBareGround") &&
-        (is.na(regenCurves) || identical(regenCurves, "landrMixHeadstart"))))
+  supported <- list(c("landrMixFromBareGround", NA), c("landrMixFromBareGround", "landrMixHeadstart"),
+                    c("landrFromCohorts", "landrMixFromBareGround"), c("landrFromCohorts", "landrMixHeadstart"))
+  if (!any(vapply(supported, identical, NA, c(existingCurves, regenCurves))))
     stop("existingCurves = \"", existingCurves, "\" with regenCurves = ", if (is.na(regenCurves)) "NA"
          else paste0("\"", regenCurves, "\""), " is not a supported pair; supported: (landrMixFromBareGround, NA), ",
-         "(landrMixFromBareGround, landrMixHeadstart)", call. = FALSE)
+         "(landrMixFromBareGround, landrMixHeadstart), (landrFromCohorts, landrMixFromBareGround), ",
+         "(landrFromCohorts, landrMixHeadstart)", call. = FALSE)
   list(headstart = identical(regenCurves, "landrMixHeadstart"))
+}
+
+# checkFromCohortsSettings(): the parameters of curves from cohorts (P(sim) of the module) are
+# whole numbers in range. Stops naming the first that is not.
+checkFromCohortsSettings <- function(p) {
+  count <- function(nm, naOk = FALSE) {
+    x <- p[[nm]]
+    ok <- length(x) == 1L && is.numeric(x) && ((is.na(x) && naOk) || (!is.na(x) && x >= 1 && x == round(x)))
+    if (!ok) stop(nm, " must be a whole number >= 1", if (naOk) " or NA", ", got ",
+                  paste(format(x), collapse = ", "), call. = FALSE)
+  }
+  for (nm in c("nCurveGroups", "ageClassWidth", "ws3PeriodLength", "ws3Horizon")) count(nm)
+  for (nm in c("horizon", "saveInterval")) count(nm, naOk = TRUE)
+  invisible(TRUE)
 }

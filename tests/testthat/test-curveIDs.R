@@ -27,3 +27,21 @@ test_that("bareGroundCurveID() stops on a lead outside the set and on forbidden 
   expect_error(bareGroundCurveID("Pice_gla", "Pice_gla", NA_character_), "ecoregion")
   expect_error(bareGroundCurveID("Pice_gla", "Pice gla", "3_210"), "species")
 })
+
+test_that("checkCurveSettings(): the four supported pairs; landrFromCohorts with NA stops", {
+  expect_identical(checkCurveSettings("landrMixFromBareGround", NA_character_), list(headstart = FALSE))
+  expect_identical(checkCurveSettings("landrMixFromBareGround", "landrMixHeadstart"), list(headstart = TRUE))
+  expect_identical(checkCurveSettings("landrFromCohorts", "landrMixFromBareGround"), list(headstart = FALSE))
+  expect_identical(checkCurveSettings("landrFromCohorts", "landrMixHeadstart"), list(headstart = TRUE))
+  expect_error(checkCurveSettings("landrFromCohorts", NA_character_), "landrFromCohorts.*NA.*not a supported pair")
+})
+
+test_that("checkFromCohortsSettings(): whole numbers >= 1; horizon and saveInterval may be NA", {
+  ok <- list(nCurveGroups = 1000L, ageClassWidth = 10L, ws3PeriodLength = 10L, ws3Horizon = 10L,
+             horizon = NA_integer_, saveInterval = NA_integer_)
+  expect_true(checkFromCohortsSettings(ok))
+  expect_error(checkFromCohortsSettings(modifyList(ok, list(nCurveGroups = 0L))), "nCurveGroups")
+  expect_error(checkFromCohortsSettings(modifyList(ok, list(ageClassWidth = 2.5))), "ageClassWidth")
+  expect_error(checkFromCohortsSettings(modifyList(ok, list(ws3PeriodLength = NA_integer_))), "ws3PeriodLength")
+  expect_error(checkFromCohortsSettings(modifyList(ok, list(horizon = 0L))), "horizon")
+})
