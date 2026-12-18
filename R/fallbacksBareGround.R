@@ -3,13 +3,14 @@
 
 # makeBareGroundFallbacks(curveArea): function(curveID, available) giving the candidates for a
 # curve ID that is not available, best first, with attribute "reason" (same length):
-#  1. the plain curves of the same ecoregion that share at least one species, by descending species-set
-#     overlap |A and B| / |A or B|; ties: the same leading species first, then the larger
-#     curveArea, then by ID                                           reason "species set";
+#  1. the plain curves of the same ecoregion, by descending species-set overlap
+#     |A and B| / |A or B| (curves sharing no species score 0 and come last); ties: the same
+#     leading species first, then the larger curveArea, then by ID   reason "species set";
 #  2. the curves of the same species set in other ecoregions, by ID   reason "ecoregion".
 # Only plain curves are offered: head-start (.hs) IDs in `available` are never candidates, and an
 # ID that is not of the form <lead>|<set>|<ecoregion>, or is a head-start ID, has none. A curve
-# with no species in common is not a candidate (resolveCurves() then takes its generic curve).
+# Any plain curve of the ecoregion is a candidate, so resolveCurves()' generic curve (which could be a
+# head-start one) is reached only when the ecoregion has none.
 #   curveArea  named numeric: area by curve ID (bareGroundCurveArea()); IDs not in it count 0
 makeBareGroundFallbacks <- function(curveArea) {
   if (!is.numeric(curveArea) || (length(curveArea) && (is.null(names(curveArea)) || anyNA(names(curveArea)))))
@@ -33,7 +34,7 @@ makeBareGroundFallbacks <- function(curveArea) {
     area <- curveArea[a$curveID]
     area[is.na(area)] <- 0
     same <- a$ecoregion == p$ecoregion
-    i1 <- which(same & inter > 0L)
+    i1 <- which(same)
     i1 <- i1[order(-(inter[i1] / union[i1]), a$lead[i1] != p$lead, -area[i1], a$curveID[i1], method = "radix")]
     i2 <- which(!same & a$setText == p$setText)
     i2 <- i2[order(a$curveID[i2], method = "radix")]

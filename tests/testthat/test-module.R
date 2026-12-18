@@ -14,7 +14,7 @@ makeSim <- function(params = list(), objects = list(), withTables = TRUE) {
 }
 run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
 
-test_that("metadata: version, parameters, inputs and the one output", {
+test_that("metadata: version, parameters, inputs and the outputs", {
   md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
   expect_identical(md$version, numeric_version("0.1.1"))
   expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier"))

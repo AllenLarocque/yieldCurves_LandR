@@ -18,7 +18,7 @@ parseBareGroundID <- function(id) {
     v
   }
   setText <- part(2L)
-  hs <- !is.na(setText) & grepl(".hs", setText, fixed = TRUE) & endsWith(setText, ".hs")
+  hs <- !is.na(setText) & endsWith(setText, ".hs")
   setText[hs] <- substr(setText[hs], 1L, nchar(setText[hs]) - 3L)
   data.table::data.table(curveID = id, lead = part(1L), setText = setText, ecoregion = part(3L),
                          headstart = hs,
@@ -29,12 +29,13 @@ parseBareGroundID <- function(id) {
 #   cohortData: data.table(pixelGroup, speciesCode, ecoregionGroup, B)
 #   curveIDs:   the bare-ground curve IDs that exist (head-start IDs, with set suffix ".hs", are
 #               ignored: head-start curves are for regenerated stands only)
-# A pixel group's species set is the species whose B (summed over its cohorts) is above 0, its
-# leading species the one with most B (ties: first alphabetically). The curve is that of the
-# (ecoregion, set) when one of curveIDs has it; else bareGroundCurveID(lead, set, ecoregion), an ID
-# absent from curveIDs, which resolveCurves() then resolves with the fallbacks
-# (makeBareGroundFallbacks()). Pixel groups without B above 0 are left out. Stops on a pixel group
-# in two ecoregions. Never modifies cohortData.
+# A pixel group's species set is every species with a cohort in it, whatever its B (Biomass_yieldTables
+# builds each table's set from all cohorts, so at init the classifier then equals yieldTablesId); its
+# leading species is the one with most B (summed over its cohorts; ties, and a group whose B is all 0:
+# first alphabetically). The curve is that of the (ecoregion, set) when one of curveIDs has it; else
+# bareGroundCurveID(lead, set, ecoregion), an ID absent from curveIDs, which resolveCurves() then
+# resolves with the fallbacks (makeBareGroundFallbacks()). Stops on a pixel group in two ecoregions,
+# on NA in B, and on two curves with the same (ecoregion, set). Never modifies cohortData.
 # Returns data.table(pixelGroup, curveID), one row per pixel group, ordered by pixelGroup.
 bareGroundKeys <- function(cohortData, curveIDs) {
   miss <- setdiff(c("pixelGroup", "speciesCode", "ecoregionGroup", "B"), names(cohortData))
@@ -45,26 +46,50 @@ bareGroundKeys <- function(cohortData, curveIDs) {
                                ecoregion = as.character(cohortData$ecoregionGroup),
                                B = as.numeric(cohortData$B))
   if (anyNA(cd$B)) stop("cohortData: NA in B", call. = FALSE)
-  cd <- cd[B > 0]
-  empty <- data.table::data.table(pixelGroup = integer(), curveID = character())
-  if (!nrow(cd)) return(empty)
-  twice <- cd[, list(n = data.table::uniqueN(ecoregion)), by = pixelGroup][n > 1L, pixelGroup]
+  if (!nrow(cd)) return(data.table::data.table(pixelGroup = integer(), curveID = character()))
+  pe <- unique(cd[, list(pixelGroup, ecoregion)])
+  twice <- pe$pixelGroup[duplicated(pe$pixelGroup)]
   if (length(twice))
     stop("cohortData: pixel group ", paste(utils::head(twice, 3L), collapse = ", "),
          " has cohorts in two ecoregions", call. = FALSE)
   sp <- cd[, list(B = sum(B)), by = list(pixelGroup, ecoregion, speciesCode)]
+  # leading species and ecoregion: first row of each group by B descending, then species
   data.table::setorderv(sp, c("pixelGroup", "B", "speciesCode"), c(1L, -1L, 1L))
-  grp <- sp[, list(ecoregion = ecoregion[1L], lead = speciesCode[1L],
-                   setText = paste(sort(unique(speciesCode)), collapse = "+")), by = pixelGroup]
+  grp <- sp[!duplicated(pixelGroup), list(pixelGroup, ecoregion, lead = speciesCode)]  # data.table copy
+  # species set text, built once per distinct species combination: each species is a bit of a
+  # number summed per group (exact up to 50 species; beyond that the text is built per group)
+  spp <- sort(unique(sp$speciesCode))
+  if (length(spp) <= 50L) {
+    sp[, bit := 2^(match(speciesCode, spp) - 1L)]
+    mask <- sp[, list(m = sum(bit)), by = pixelGroup]  # GForce sum
+    mask <- mask$m[match(grp$pixelGroup, mask$pixelGroup)]
+    um <- unique(mask)
+    umSets <- lapply(um, function(m) spp[floor(m / 2^(seq_along(spp) - 1L)) %% 2 == 1])
+    gSet <- umSets[match(mask, um)]
+    setText <- vapply(umSets, paste, "", collapse = "+")[match(mask, um)]
+  } else {
+    one <- sp[order(pixelGroup, speciesCode), list(set = list(speciesCode), txt = paste(speciesCode, collapse = "+")),
+              by = pixelGroup]
+    gSet <- one$set[match(grp$pixelGroup, one$pixelGroup)]
+    setText <- one$txt[match(grp$pixelGroup, one$pixelGroup)]
+  }
+  ex <- checkOneCurvePerSet(curveIDs)
+  hit <- ex$curveID[match(paste(grp$ecoregion, setText), paste(ex$ecoregion, ex$setText))]
+  need <- is.na(hit)
+  if (any(need)) hit[need] <- bareGroundCurveID(grp$lead[need], gSet[need], grp$ecoregion[need])
+  data.table::data.table(pixelGroup = grp$pixelGroup, curveID = hit)[order(pixelGroup)]
+}
+
+# checkOneCurvePerSet(): the plain curves of curveIDs, parsed (parseBareGroundID()), with no
+# (ecoregion, species set) twice. Stops, naming the IDs, otherwise.
+checkOneCurvePerSet <- function(curveIDs) {
   ex <- parseBareGroundID(curveIDs)
   ex <- ex[!is.na(lead) & !headstart]
-  hit <- ex$curveID[match(paste(grp$ecoregion, grp$setText), paste(ex$ecoregion, ex$setText))]
-  # one set per group: build the missing IDs from the species of each group
-  bySet <- split(sp$speciesCode, sp$pixelGroup)[as.character(grp$pixelGroup)]
-  miss <- is.na(hit)
-  if (any(miss))
-    hit[miss] <- bareGroundCurveID(grp$lead[miss], unname(bySet[miss]), grp$ecoregion[miss])
-  data.table::data.table(pixelGroup = grp$pixelGroup, curveID = hit)[order(pixelGroup)]
+  dup <- ex[, list(ids = list(curveID)), by = list(ecoregion, setText)][lengths(ids) > 1L]
+  if (nrow(dup))
+    stop("curves ", paste(dup$ids[[1L]], collapse = " and "), " have the same species set in the same ",
+         "ecoregion; the classifier cannot choose between them", call. = FALSE)
+  ex
 }
 
 # makeBareGroundClassifier(curveIDs): a standClassifier for standInventory_LandR
@@ -72,14 +97,16 @@ bareGroundKeys <- function(cohortData, curveIDs) {
 # Every pixel with a leading species and an age gets stratum = curveID = the curve of its pixel
 # group (bareGroundKeys()); the others get NA. All other columns and the row order are kept; the
 # inputs are never modified. Stops, naming the number, on a pixel with a leading species and an
-# age whose pixel group is 0, NA or has no cohort with B above 0. Plain curve IDs only: the
+# age whose pixel group is 0, NA or has no cohort (an upstream contract violation). Plain curve IDs only: the
 # classifier never assigns a head-start (.hs) curve.
 # The function's environment is a new environment whose parent is the global environment, holding
 # the curve IDs and copies of the helpers it calls, so it carries no module or simList environment.
 makeBareGroundClassifier <- function(curveIDs) {
+  curveIDs <- as.character(curveIDs)
+  checkOneCurvePerSet(curveIDs)
   env <- new.env(parent = globalenv())
-  env$curveIDs <- as.character(curveIDs)
-  for (h in c("bareGroundKeys", "parseBareGroundID", "bareGroundCurveID", ".checkIdPart")) {
+  env$curveIDs <- curveIDs
+  for (h in c("bareGroundKeys", "checkOneCurvePerSet", "parseBareGroundID", "bareGroundCurveID", ".checkIdPart")) {
     fn <- get(h, mode = "function")
     environment(fn) <- env
     assign(h, fn, envir = env)
@@ -93,6 +120,7 @@ makeBareGroundClassifier <- function(curveIDs) {
     if ("age" %in% names(inv)) has <- has & !is.na(inv$age)
     key <- rep(NA_character_, nrow(inv))
     if (any(has)) {
+      if (!inherits(pixelGroupMap, "SpatRaster")) pixelGroupMap <- terra::rast(pixelGroupMap)
       px <- inv$pixelIndex[has]
       if (anyNA(px) || any(px < 1L | px > terra::ncell(pixelGroupMap)))
         stop("yieldCurves_LandR classifier: pixelIndex outside 1..", terra::ncell(pixelGroupMap),
@@ -102,8 +130,11 @@ makeBareGroundClassifier <- function(curveIDs) {
       k <- keys$curveID[match(pg, keys$pixelGroup)]
       if (anyNA(k))
         stop("yieldCurves_LandR classifier: ", sum(is.na(k)), " pixel(s) have a leading species and an ",
-             "age but a pixel group that is 0, NA or has no cohort with biomass (e.g. pixelIndex ",
-             paste(utils::head(px[is.na(k)], 3L), collapse = ", "), ")", call. = FALSE)
+             "age but a pixel group that is 0, NA or has no cohort in cohortData (pixelIndex ",
+             paste(utils::head(px[is.na(k)], 5L), collapse = ", "), if (sum(is.na(k)) > 5L) ", ...",
+             "). standInventory_LandR gives a leading species only to pixels with cohorts, so the ",
+             "inventory, cohortData and pixelGroupMap disagree: an upstream contract violation",
+             call. = FALSE)
       key[has] <- k
     }
     data.table::set(inv, j = "stratum", value = key)
