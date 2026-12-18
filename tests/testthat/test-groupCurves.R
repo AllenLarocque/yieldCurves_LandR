@@ -33,9 +33,27 @@ test_that("groupCurves: 3 strata, 10 groups: the allotment, groups within strata
   expect_identical(sort(unique(g$group)), 1:10)
 })
 
-test_that("groupCurves: nCurveGroups below the number of strata stops, naming it", {
+test_that("groupCurves: nCurveGroups below the number of strata: one group per stratum, a warning", {
   toy <- toyGrown()
-  expect_error(groupCurves(toy$grown, toy$strata, 2L), "needs at least 3")
+  expect_warning(g <- groupCurves(toy$grown, toy$strata, 2L),
+                 "nCurveGroups \\(2\\).*strata \\(3,")
+  expect_identical(sort(unique(g$group)), 1:3)
+  expect_true(all(toy$strata[g, on = "pixelGroup"][, data.table::uniqueN(group), by = stratum]$V1 == 1L))
+})
+
+test_that("raiseCurveGroups: nCurveGroups, or the number of strata with one warning naming both", {
+  st <- c("1/Pice_gla/0003", "1/Pice_gla/0003", "1/Pinu_con/0008", "2/Pice_gla/0003")
+  expect_silent(n <- raiseCurveGroups(st, 3L))
+  expect_identical(n, 3L)
+  expect_identical(raiseCurveGroups(st, 1000L), 1000L)
+  w <- list()
+  n <- withCallingHandlers(raiseCurveGroups(st, 2L),
+                           warning = function(w_) { w[[length(w) + 1L]] <<- conditionMessage(w_)
+                                                    invokeRestart("muffleWarning") })
+  expect_identical(n, 3L)
+  expect_length(w, 1L)
+  expect_match(w[[1L]], "nCurveGroups \\(2\\).*strata \\(3,")
+  expect_identical(raiseCurveGroups(character(), 5L), 5L)
 })
 
 test_that("groupCurves: same result on two calls; .Random.seed unchanged", {

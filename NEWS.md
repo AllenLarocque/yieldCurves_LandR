@@ -1,3 +1,14 @@
+# yieldCurves_LandR 0.3.0
+
+* Behaviour change: with `landrFromCohorts`, more strata (ecoregion x leading species x age class)
+  than `nCurveGroups` no longer stops the run. `nCurveGroups` is now a target: the `fromCohorts`
+  event counts the strata from the cohorts before growing them and uses `max(nCurveGroups, number of
+  strata)` groups, with one warning per event naming both numbers. Before, the event stopped
+  after the whole landscape had been grown, possibly decades into a run as new age classes
+  appeared. Runs whose strata fit in `nCurveGroups` are unchanged. `groupCurves()` follows the same
+  rule (it raises the count with the warning instead of stopping). The new helper `raiseCurveGroups()`
+  does the counting.
+
 # yieldCurves_LandR 0.2.3
 
 * Fix: with `landrFromCohorts`, young cohorts are now grown on exactly as the run would grow them.

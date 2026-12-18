@@ -10,7 +10,8 @@ defineModule(sim, list(
     "grown (landrMixFromBareGround, landrMixHeadstart, landrFromCohorts), volumeRule how a mixed",
     "stand's biomass becomes volume. With landrFromCohorts, at each ws3 plan (event fromCohorts) every",
     "pixel group is grown on from its cohorts in the run's Biomass_core, the grown curves are grouped",
-    "into at most nCurveGroups curves <lead>|a<age>g<n>|<ecoregion>, and clear-cut stands regenerate",
+    "into nCurveGroups curves <lead>|a<age>g<n>|<ecoregion> (at least one per stratum), and",
+    "clear-cut stands regenerate",
     "onto the bare-ground (or head-start) curves (regenCurveMap)."
   ),
   keywords = c("yield curves", "LandR", "Biomass_yieldTables", "Boudewyn", "harvest planning"),
@@ -19,7 +20,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.2.3"),
+  version = list(yieldCurves_LandR = "0.3.0"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -33,8 +34,8 @@ defineModule(sim, list(
                     paste("How the curves for the stands that exist are made: \"landrMixFromBareGround\"",
                           "(default; Biomass_yieldTables' tables, all species from bare ground) or",
                           "\"landrFromCohorts\" (at each ws3 plan, every pixel group grown on from its",
-                          "cohorts in the run's Biomass_core, grouped into at most nCurveGroups curves;",
-                          "event fromCohorts).")),
+                          "cohorts in the run's Biomass_core, grouped into nCurveGroups curves, more",
+                          "if there are more strata; event fromCohorts).")),
     defineParameter("regenCurves", "character", NA_character_, NA, NA,
                     paste("How the curves for regenerating stands are made: NA (default; the",
                           "existing curves serve), \"landrMixFromBareGround\" or \"landrMixHeadstart\"",
@@ -80,10 +81,12 @@ defineModule(sim, list(
                           "horizon is always kept); the curves have a point at each. NA (default):",
                           "ws3PeriodLength.")),
     defineParameter("nCurveGroups", "integer", 1000L, 1L, NA,
-                    paste("For curves from cohorts: the most curves the grown pixel groups are grouped",
-                          "into (allotted to the strata, ecoregion x leading species x age class, in",
-                          "proportion to their pixels, at least one each; the fromCohorts event stops if",
-                          "there are more strata). The ws3 model also holds the regenerated-stand curves.")),
+                    paste("For curves from cohorts: the target number of curves the grown pixel groups",
+                          "are grouped into (allotted to the strata, ecoregion x leading species x age",
+                          "class, in proportion to their pixels, at least one each). When there are more",
+                          "strata, it is raised to their number at that event, with a warning naming both",
+                          "numbers (counted before the growth). The ws3 model also holds the",
+                          "regenerated-stand curves.")),
     defineParameter("ageClassWidth", "integer", 10L, 1L, NA,
                     paste("For curves from cohorts: width (years) of the age classes of the strata",
                           "(pixel groups' biomass-weighted mean age); a multiple of ws3PeriodLength (init",
@@ -281,11 +284,14 @@ FromCohortsEvent <- function(sim) {
   bcParams <- params(sim)$Biomass_core
   if (is.null(bcParams)) bcParams <- list()
   bcParams <- bcParams[setdiff(names(bcParams), growFromCohortsReserved())]
+  ## the strata, from the cohorts before the growth: nCurveGroups is raised to their number (one
+  ## warning) now rather than after the slow growth
+  info <- pixelGroupStrata(sim$cohortData, sim$pixelGroupMap, P(sim)$ageClassWidth)
+  nGroups <- raiseCurveGroups(info$stratum, P(sim)$nCurveGroups)
   grown <- growFromCohorts(objs, sim$cohortData, sim$pixelGroupMap, horizon = horizon,
                            saveInterval = saveInterval, modulePath = bcPath, startTime = time(sim),
                            runStart = start(sim), params = bcParams)
-  info <- pixelGroupStrata(sim$cohortData, sim$pixelGroupMap, P(sim)$ageClassWidth)
-  groups <- groupCurves(grown, info[, list(pixelGroup, stratum, nPixels)], P(sim)$nCurveGroups)
+  groups <- groupCurves(grown, info[, list(pixelGroup, stratum, nPixels)], nGroups)
   ids <- groupCurveIDs(groups, info, P(sim)$ws3PeriodLength)
   source <- paste("yieldCurves_LandR", as.character(moduleVersion(currentModule(sim), sim = sim)))
   fc <- fromCohortsCurves(grown, groups, info, P(sim)$ws3PeriodLength, P(sim)$volumeRule,

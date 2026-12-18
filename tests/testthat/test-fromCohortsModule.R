@@ -170,3 +170,25 @@ test_that("fromCohorts: ws3PeriodLength off Biomass_core's successionTimestep st
                         bcParams = list(successionTimestep = 5))
   expect_true(is.data.frame(sim$yieldCurves))
 })
+
+test_that("fromCohorts: more strata than nCurveGroups: one warning, before the growth; one curve per stratum", {
+  skipWithoutFixture()
+  w <- character()
+  collect <- function(expr) withCallingHandlers(expr, warning = function(w_) {
+    w <<- c(w, conditionMessage(w_))
+    invokeRestart("muffleWarning")
+  })
+  sim <- collect(fromCohortsSim(list(nCurveGroups = 1L)))
+  info <- pixelGroupStrata(growFixture()$cohortData, growFixture()$pixelGroupMap, 10L)
+  nStrata <- data.table::uniqueN(info$stratum)
+  expect_gt(nStrata, 1L)
+  expect_length(w, 1L)
+  expect_match(w, paste0("nCurveGroups \\(1\\).*strata \\(", nStrata, ","))
+  expect_identical(sum(isFromCohortsID(unique(sim$yieldCurves$curveID))), nStrata)
+  ## the strata are counted before the growth: the warning comes even when the growth then stops
+  w <- character()
+  expect_error(collect(fromCohortsSim(list(nCurveGroups = 1L), bcParams = list(minCohortBiomass = 20, initialB = 10))),
+               "minCohortBiomass")
+  expect_length(w, 1L)
+  expect_match(w, "nCurveGroups \\(1\\)")
+})
