@@ -63,7 +63,7 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   ## settings that make this a growth-only run; params may not change them
   fixed <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
                 .plots = NULL, .useParallel = 1, .useCache = FALSE)
-  reserved <- c(names(fixed), "growthInitialTime", ".plotInitialTime", ".saveInitialTime", ".saveInterval")
+  reserved <- growFromCohortsReserved()
   if (!is.list(params) || (length(params) && is.null(names(params))))
     stop("growFromCohorts: params must be a named list of Biomass_core parameters", call. = FALSE)
   clash <- intersect(names(params), reserved)
@@ -155,3 +155,9 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   data.table::setorderv(out, c("pixelGroup", "t", "speciesCode"))
   out[]
 }
+
+# growFromCohortsReserved(): the Biomass_core parameters growFromCohorts() fixes, which its
+# `params` may not name.
+growFromCohortsReserved <- function()
+  c("seedingAlgorithm", "vegLeadingProportion", "calcSummaryBGM", ".plots", ".useParallel", ".useCache",
+    "growthInitialTime", ".plotInitialTime", ".saveInitialTime", ".saveInterval")

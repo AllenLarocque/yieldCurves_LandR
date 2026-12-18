@@ -16,8 +16,8 @@ run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
 
 test_that("metadata: version, parameters, inputs and the outputs", {
   md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
-  expect_identical(md$version, numeric_version("0.1.3"))
-  expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier"))
+  expect_identical(md$version, numeric_version("0.2.0"))
+  expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier", "regenCurveMap"))
   expect_true(all(c("yieldTablesCumulative", "yieldTablesCumulativeHeadstart", "yieldTablesId",
                     "cohortData", "pixelGroupMap") %in% md$inputObjects$objectName))
   p <- md$parameters
@@ -32,6 +32,10 @@ test_that("metadata: version, parameters, inputs and the outputs", {
   expect_identical(def("biomassCoreModule"), NA_character_)
   expect_identical(def("horizon"), NA_integer_)
   expect_identical(def("saveInterval"), NA_integer_)
+  expect_identical(def("nCurveGroups"), 1000L)
+  expect_identical(def("ageClassWidth"), 10L)
+  expect_identical(def("ws3PeriodLength"), 10L)
+  expect_identical(def("ws3Horizon"), 10L)
 })
 
 test_that("init publishes a valid yieldCurves, one curve per table", {
@@ -39,7 +43,7 @@ test_that("init publishes a valid yieldCurves, one curve per table", {
   expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
   expect_identical(sort(unique(sim$yieldCurves$curveID)),
                    sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")))
-  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.3"))
+  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.2.0"))
   expect_identical(max(sim$yieldCurves$age), 100L)
 })
 
@@ -70,7 +74,7 @@ test_that("a head-start table without a plain counterpart stops; a missing head-
 })
 
 test_that("existingCurves and regenCurves: supported pairs, others stop naming the pair", {
-  expect_error(run(list(existingCurves = "landrFromCohorts")), "landrFromCohorts.*not built yet")
+  expect_error(run(list(existingCurves = "landrFromCohorts")), "landrFromCohorts.*NA.*not a supported pair")
   expect_error(run(list(existingCurves = "landrMixHeadstart")), "existingCurves.*landrMixHeadstart")
   expect_error(run(list(regenCurves = "landrFromCohorts")), "regenCurves.*landrFromCohorts")
   expect_error(run(list(regenCurves = "landrMixFromBareGround")),
@@ -112,4 +116,15 @@ test_that("with head-start curves the classifier still assigns plain IDs, and fa
   cand <- sim$curveFallbacks("Pice_gla|Abie_las+Pice_gla|3_210", unique(sim$yieldCurves$curveID))
   expect_identical(as.character(cand), c("Pice_gla|Pice_gla|3_210"))
   expect_false(any(grepl(".hs", cand, fixed = TRUE)))
+})
+
+test_that("at the defaults no fromCohorts event is scheduled and regenCurveMap is not made", {
+  sim <- run()
+  expect_null(sim$regenCurveMap)
+  expect_false("fromCohorts" %in% completed(sim)$eventType)
+})
+
+test_that("landrFromCohorts without Biomass_core in the module path or biomassCoreModule stops", {
+  expect_error(run(list(existingCurves = "landrFromCohorts", regenCurves = "landrMixFromBareGround")),
+               "Biomass_core.*biomassCoreModule")
 })

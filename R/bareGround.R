@@ -68,6 +68,13 @@ bareGroundCurves <- function(yieldTables, ecoregionOf, volumeRule, keysArgs, met
   sb[, curveID := info$curveID[match(curveID, info$curveKey)]][, tableIndex := NULL]
 
   v <- curveVolume(sb, volumeRule, keys, method, tables, minMerchAge)
+  asYieldCurves(v, source, method, jurisdiction)
+}
+
+# asYieldCurves(): curveVolume()'s result as a yieldCurves table (integrationSchemas), validated:
+# biomass in Mg/ha, native "biomass", conversion the method's label, utilisation
+# "CanFI/<jurisdiction>", volumeBasis "unknown", volumeTotal NA; the extra column lowConfidence kept.
+asYieldCurves <- function(v, source, method, jurisdiction) {
   label <- biomassVolumeConversion::merchVolumeMethod(method)$label
   out <- data.table::data.table(
     curveID = v$curveID, age = as.integer(v$age), volume = v$volume, biomass = v$biomass,
