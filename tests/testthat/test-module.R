@@ -16,8 +16,8 @@ run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
 
 test_that("metadata: version, parameters, inputs and the one output", {
   md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
-  expect_identical(md$version, numeric_version("0.1.0"))
-  expect_identical(md$outputObjects$objectName, "yieldCurves")
+  expect_identical(md$version, numeric_version("0.1.1"))
+  expect_setequal(md$outputObjects$objectName, c("yieldCurves", "curveFallbacks", "standClassifier"))
   expect_true(all(c("yieldTablesCumulative", "yieldTablesCumulativeHeadstart", "yieldTablesId",
                     "cohortData", "pixelGroupMap") %in% md$inputObjects$objectName))
   p <- md$parameters
@@ -36,7 +36,7 @@ test_that("init publishes a valid yieldCurves, one curve per table", {
   expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
   expect_identical(sort(unique(sim$yieldCurves$curveID)),
                    sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")))
-  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.0"))
+  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.1"))
   expect_identical(max(sim$yieldCurves$age), 100L)
 })
 
@@ -83,4 +83,30 @@ test_that("a species without Boudewyn keys stops at init, naming it, before any 
 
 test_that("a bad volumeRule stops at init", {
   expect_error(run(list(volumeRule = "leadAny")), "volumeRule.*leadAny")
+})
+
+test_that("init publishes standClassifier and curveFallbacks; the classifier reproduces yieldTablesId", {
+  sim <- run()
+  expect_true(is.function(sim$standClassifier))
+  expect_true(is.function(sim$curveFallbacks))
+  inv <- data.table::data.table(pixelIndex = 1:16, standID = 1:16, year = 1L, age = 10,
+                                yearsSinceDisturbance = NA_integer_, leadingSpecies = "Pice_gla",
+                                stratum = NA_character_, curveID = NA_character_, volume = NA_real_)
+  out <- sim$standClassifier(inv, sim$cohortData, sim$pixelGroupMap)
+  expect_identical(out$curveID, c("Pice_gla|Pice_gla|3_210", "Pice_gla|Pice_gla+Popu_tre|3_211")[sim$yieldTablesId$yieldTableIndex])
+  expect_true(all(out$curveID %in% sim$yieldCurves$curveID))
+})
+
+test_that("with head-start curves the classifier still assigns plain IDs, and fallbacks never offer .hs", {
+  sim <- run(list(regenCurves = "landrMixHeadstart"),
+             list(yieldTablesCumulativeHeadstart = toyYieldTables()))
+  inv <- data.table::data.table(pixelIndex = 1:16, standID = 1:16, year = 1L, age = 10,
+                                yearsSinceDisturbance = NA_integer_, leadingSpecies = "Pice_gla",
+                                stratum = NA_character_, curveID = NA_character_, volume = NA_real_)
+  out <- sim$standClassifier(inv, sim$cohortData, sim$pixelGroupMap)
+  expect_false(any(grepl(".hs", out$curveID, fixed = TRUE)))
+  expect_true(all(out$curveID %in% sim$yieldCurves$curveID))
+  cand <- sim$curveFallbacks("Pice_gla|Abie_las+Pice_gla|3_210", unique(sim$yieldCurves$curveID))
+  expect_identical(as.character(cand), c("Pice_gla|Pice_gla|3_210"))
+  expect_false(any(grepl(".hs", cand, fixed = TRUE)))
 })

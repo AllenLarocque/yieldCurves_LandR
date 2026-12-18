@@ -1,3 +1,12 @@
+# yieldCurves_LandR 0.1.1
+
+* New outputs `standClassifier` and `curveFallbacks`, for biomass_ws3Harvest through
+  standInventory_LandR, as yieldCurves_FEMIC publishes them. The classifier gives each stand the
+  curve of its species set (species with biomass above 0 in its pixel group) in its ecoregion,
+  read from the cohortData and pixelGroupMap it is called with; a set with no table gets an ID
+  that the fallbacks resolve (same ecoregion by species-set overlap, then the same set in another
+  ecoregion). Head-start (`.hs`) curves are never assigned or offered.
+
 # yieldCurves_LandR 0.1.0
 
 * First version: curves from bare ground (`landrMixFromBareGround`) and head-start curves

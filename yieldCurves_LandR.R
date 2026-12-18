@@ -16,7 +16,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.1.0"),
+  version = list(yieldCurves_LandR = "0.1.1"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -80,7 +80,21 @@ defineModule(sim, list(
                                "curve and age 0..max, curveID <lead>|<set>|<ecoregion>, volume (m3/ha)",
                                "from the biomass of the whole stand (Mg/ha, column biomass) by",
                                "volumeRule; head-start curves (set suffix .hs) added when regenCurves",
-                               "is landrMixHeadstart."))
+                               "is landrMixHeadstart.")),
+    createsOutput("curveFallbacks", "function",
+                  desc = paste("function(curveID, available) (makeBareGroundFallbacks()): candidate curves",
+                               "for a curveID that is not among the curves, best first, with attribute",
+                               "reason: the plain curves of the same ecoregion by descending species-set",
+                               "overlap (reason \"species set\"; ties: same leading species, larger starting",
+                               "area), then the same species set in other ecoregions (\"ecoregion\"). Never",
+                               "a head-start curve. For integrationSchemas::resolveCurves(fallbacks = ).")),
+    createsOutput("standClassifier", "function",
+                  desc = paste("standClassifier(standInventory, cohortData, pixelGroupMap) for",
+                               "standInventory_LandR (makeBareGroundClassifier()): fills stratum and curveID",
+                               "(the same value) with the curve of each pixel's species set and ecoregion",
+                               "(<lead>|<set>|<ecoregion>), taken from the cohortData and pixelGroupMap it is",
+                               "given; NA for a pixel without leadingSpecies or age. Assigns plain curve IDs",
+                               "only, never head-start (.hs) ones."))
   )
 ))
 
@@ -126,5 +140,13 @@ InitLandRCurves <- function(sim) {
   if (cfg$headstart) curves <- c(curves, list(one(sim$yieldTablesCumulativeHeadstart, TRUE)))
   sim$yieldCurves <- data.table::rbindlist(curves)
   integrationSchemas::validateYieldCurves(sim$yieldCurves)
+
+  # the classifier and fallbacks: plain curves only (head-start curves are for regenerated stands)
+  allIDs <- unique(sim$yieldCurves$curveID)
+  plain <- allIDs[!parseBareGroundID(allIDs)$headstart]
+  area <- bareGroundCurveArea(plain, sim$yieldTablesId, sim$yieldTablesCumulative, ecoregionOf)
+  sim$curveFallbacks <- makeBareGroundFallbacks(area)
+  ## init runs at priority 1 (.first()), before standInventory_LandR's first build
+  sim$standClassifier <- makeBareGroundClassifier(plain)
   invisible(sim)
 }
