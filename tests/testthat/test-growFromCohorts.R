@@ -189,3 +189,13 @@ test_that("bad horizon or saveInterval stops, naming the argument", {
   expect_error(g(10L, 0L), "saveInterval")
   expect_error(g(10L, 2.5), "saveInterval")
 })
+
+test_that("startTime may carry time(sim)'s unit attribute: same result as the bare number", {
+  skipWithoutFixture()
+  objs <- growFixture()
+  ## before the fix, the sub-simulation did not stop at its end with such a startTime
+  a <- grow(objs, startTime = structure(3, unit = "year"))
+  b <- grow(objs, startTime = 3)
+  expect_identical(a, b)
+  expect_error(grow(objs, startTime = NA_real_), "startTime")
+})

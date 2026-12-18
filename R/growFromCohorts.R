@@ -37,7 +37,7 @@
 #'   `startTime + successionTimestep`, age-1 cohorts aged only then, `lastReg` set to 0 at init.
 #'   Cohorts younger than `successionTimestep + 1` therefore follow that clock, not the run's,
 #'   and can be aged in a different phase than the run would age them; older cohorts are not
-#'   affected.
+#'   affected. `time(sim)` may be passed as it is (its unit attribute is dropped).
 #' @param params named list of further Biomass_core parameters (the run's; see above). It may not
 #'   name the fixed settings `seedingAlgorithm` ("noSeeding"), `vegLeadingProportion` (0),
 #'   `calcSummaryBGM` (NULL), `.plots` (NULL), `.useParallel` (1), `.useCache` (FALSE),
@@ -70,6 +70,11 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   if (file.exists(outputDir))
     stop("growFromCohorts: outputDir ", outputDir, " exists already", call. = FALSE)
 
+  if (length(startTime) != 1L || !is.numeric(startTime) || !is.finite(startTime))
+    stop("growFromCohorts: startTime must be a single finite number", call. = FALSE)
+  ## a bare number: time(sim) carries a unit attribute, with which the sub-simulation's times are
+  ## not read as years and it does not stop at its end
+  startTime <- as.numeric(startTime)
   force(objects); force(cohortData); force(pixelGroupMap)
   loadNamespace("SpaDES.core")  # its .onLoad sets the spades.* options that are saved below
 
