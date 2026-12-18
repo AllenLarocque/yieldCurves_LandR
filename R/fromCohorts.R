@@ -167,6 +167,21 @@ regenMap <- function(groups, keys, available, regenCurves, fallbacks) {
   top[, list(curveID, regenCurveID)]
 }
 
+# bareGroundRegenMap(): the regenCurveMap of (landrMixFromBareGround, landrMixHeadstart): each plain
+# bare-ground curve maps to its head-start twin (same lead, set + ".hs", same ecoregion), else to the
+# head-start curve of its first fallback that has one (regenTarget()); a curve with neither is left
+# out (it keeps its own curve in biomass_ws3Harvest).
+#   plain:     the plain bare-ground curve IDs
+#   available: all the bare-ground curve IDs in yieldCurves (plain and .hs)
+#   fallbacks: makeBareGroundFallbacks()'s function
+# Returns data.table(curveID, regenCurveID), one row per curveID, ordered by curveID.
+bareGroundRegenMap <- function(plain, available, fallbacks) {
+  plain <- sort(unique(as.character(plain)))
+  to <- regenTarget(plain, as.character(available), TRUE, fallbacks)
+  m <- data.table::data.table(curveID = plain, regenCurveID = to)
+  m[!is.na(regenCurveID)]
+}
+
 # makeFromCohortsClassifier(): the standClassifier with existingCurves = "landrFromCohorts", for
 # standInventory_LandR (standClassifier(standInventory, cohortData, pixelGroupMap)).
 #   curveIDs:  the bare-ground curve IDs in yieldCurves (plain, and .hs with head-start)

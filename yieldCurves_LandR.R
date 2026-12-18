@@ -19,7 +19,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.2.1"),
+  version = list(yieldCurves_LandR = "0.2.2"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -43,7 +43,11 @@ defineModule(sim, list(
                           "Supported pairs with existingCurves: (landrMixFromBareGround, NA),",
                           "(landrMixFromBareGround, landrMixHeadstart), (landrFromCohorts,",
                           "landrMixFromBareGround) and (landrFromCohorts, landrMixHeadstart); any other",
-                          "pair stops at init (landrFromCohorts needs regenerated-stand curves).")),
+                          "pair stops at init (landrFromCohorts needs regenerated-stand curves). Known limit of",
+                          "(landrMixFromBareGround, landrMixHeadstart): a clear-cut stand regrows on its .hs",
+                          "curve within the plan, but at the next plan the bare-ground classifier puts it",
+                          "back on the plain curve at its real age (landrFromCohorts keeps regrown pixels",
+                          "on the .hs curve).")),
     defineParameter("volumeRule", "character", "leadFixed", NA, NA,
                     paste("How a mixed stand's biomass becomes volume: \"leadFixed\" (default; the",
                           "total biomass is converted with the Boudewyn keys of one leading species per",
@@ -148,7 +152,14 @@ defineModule(sim, list(
                                "last fromCohorts event; a pixel that had no cohorts then gets its bare-ground",
                                "curve (its .hs curve with regenCurves = landrMixHeadstart).")),
     createsOutput("regenCurveMap", "data.table",
-                  desc = paste("With landrFromCohorts only (else not made): data.table(curveID,",
+                  desc = paste("With landrFromCohorts, or landrMixFromBareGround with regenCurves =",
+                               "landrMixHeadstart (else not made). With the latter, made at init: each plain",
+                               "bare-ground curve maps to its head-start (.hs) twin, else to the .hs curve of",
+                               "its first fallback that has one; a curve with neither is left out and keeps",
+                               "its own curve. Known limit of the latter: a clear-cut stand regrows on the .hs",
+                               "curve within the plan, but at the next plan the bare-ground classifier puts it",
+                               "back on the plain curve at its real age (landrFromCohorts keeps regrown pixels",
+                               "on the .hs curve). With landrFromCohorts: data.table(curveID,",
                                "regenCurveID), one row per from-cohorts curve, for biomass_ws3Harvest: the",
                                "curve its clear-cut stands regenerate onto, the bare-ground curve of the",
                                "ecoregion and species set holding most of its pixels (its first fallback",
@@ -221,6 +232,14 @@ InitLandRCurves <- function(sim) {
   plain <- allIDs[!parseBareGroundID(allIDs)$headstart]
   area <- bareGroundCurveArea(plain, sim$yieldTablesId, sim$yieldTablesCumulative, ecoregionOf)
   sim$curveFallbacks <- makeBareGroundFallbacks(area)
+  if (cfg$headstart && !fromCohorts) {
+    sim$regenCurveMap <- bareGroundRegenMap(plain, allIDs, sim$curveFallbacks)
+    twin <- sum(sim$regenCurveMap$regenCurveID == hsCurveID(sim$regenCurveMap$curveID))
+    message("yieldCurves_LandR: regenCurveMap: ", nrow(sim$regenCurveMap), " of ", length(plain),
+            " plain curves; ", twin, " to their head-start twin, ", nrow(sim$regenCurveMap) - twin,
+            " to the head-start curve of a fallback, ", length(plain) - nrow(sim$regenCurveMap),
+            " left out (no head-start curve)")
+  }
   ## init runs at priority 1 (.first()), before standInventory_LandR's first build
   if (!fromCohorts) {
     sim$standClassifier <- makeBareGroundClassifier(plain)
