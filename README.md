@@ -10,7 +10,7 @@ them as `yieldCurves` in the shared schema of `integrationSchemas` (the same slo
 It makes the curves from bare ground (`landrMixFromBareGround`, and with
 `regenCurves = "landrMixHeadstart"` the head-start tables as well) and, since 0.2.0, from the
 cohorts (`existingCurves = "landrFromCohorts"`): at each ws3 plan every pixel group is grown on from
-its cohorts and the grown curves are grouped into at most `nCurveGroups` curves (see
+its cohorts and the grown curves are grouped into `nCurveGroups` curves, or one per stratum when there are more strata (see
 [Curves from cohorts](#curves-from-cohorts)).
 
 ## Curves
@@ -43,7 +43,7 @@ From bare ground: one curve per table, ages 0 to the table's last age.
 | `biomassCoreModule` | `NA` | curves from cohorts: the run's pinned Biomass_core as `SpaDES.project::getModule()` takes it (e.g. `"PredictiveEcology/Biomass_core@<commit>"`). Used only when no folder of the module path holds `Biomass_core/` (a run with Biomass_core in its module path uses that copy); it is then fetched at init into this module's folder under `submodules/`. With neither, init stops |
 | `horizon` | `NA` | curves from cohorts: years grown at each plan; `NA` is `ws3Horizon` x `ws3PeriodLength` |
 | `saveInterval` | `NA` | curves from cohorts: years between kept states, the points of the curves (the horizon is always kept); `NA` is `ws3PeriodLength` |
-| `nCurveGroups` | `1000L` | curves from cohorts: the most curves the grown pixel groups are grouped into (the ws3 model holds these plus the regenerated-stand curves) |
+| `nCurveGroups` | `1000L` | curves from cohorts: the target number of curves the grown pixel groups are grouped into; raised to the number of strata (ecoregion x leading species x age class) at an event that has more, with a warning (the ws3 model holds these plus the regenerated-stand curves) |
 | `ageClassWidth` | `10L` | curves from cohorts: years per age class of the strata |
 | `ws3PeriodLength` | `10L` | curves from cohorts: years between plans, so between `fromCohorts` events; set it as biomass_ws3Harvest's (harvestIntegration passes it in `.globals`) |
 | `ws3Horizon` | `10L` | curves from cohorts: ws3's horizon in periods, as biomass_ws3Harvest's; with `ws3PeriodLength`, the default `horizon` |
@@ -113,8 +113,10 @@ priority 1: before standInventory_LandR's build (`inventoryPriority`) and biomas
 2. puts each pixel group with pixels in a stratum: ecoregion x leading species (most B) x age class
    (its B-weighted mean age, `ageClassWidth` years per class);
 3. allots `nCurveGroups` groups to the strata in proportion to their pixels (largest remainder, at
-   least one each; it stops, naming the number needed, if there are more strata), and groups the
-   pixel groups of each stratum on their total biomass at every saved year with `stats::kmeans()`
+   least one each). `nCurveGroups` is a target: when there are more strata it is raised to their
+   number, with one warning per event naming both numbers. The strata are counted from the cohorts
+   before step 1, so the warning comes before the growth, and a run never stops on it. The pixel
+   groups of each stratum are then grouped on their total biomass at every saved year with `stats::kmeans()`
    (Hartigan-Wong, 50 iterations, starting centres at evenly spaced quantiles of biomass at the
    horizon: no random draw); a stratum with no more distinct trajectories than groups gives each its
    own. kmeans' warnings ("did not converge", "Quick-TRANSfer stage steps exceeded") are gathered
@@ -156,10 +158,11 @@ about 12 million rows, about 250 MB) is summed into groups through two vectors o
 tables while it reads them. On Biomass_yieldTables' small fixture (44 pixel groups), one event takes
 about 4 s.
 
-**ws3 development types.** Each plan publishes at most `nCurveGroups` from-cohorts curves plus the
+**ws3 development types.** Each plan publishes at most `nCurveGroups` from-cohorts curves (or as many as
+strata, if more) plus the
 bare-ground (and head-start) curves. The from-cohorts IDs change at every plan, and biomass_ws3Harvest
 builds its ws3 model once and keeps the development types of earlier plans (their area is cleared,
-the types stay), so the types accumulate over a run: up to `nCurveGroups` new ones per plan (times the
+the types stay), so the types accumulate over a run: up to `nCurveGroups` (or the strata count) new ones per plan (times the
 zone combinations with harvest zones). The cost over many plans is to be measured.
 
 ## Growing pixel groups from their cohorts

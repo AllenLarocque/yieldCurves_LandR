@@ -1,5 +1,6 @@
 # Grouping of grown curves (curves from cohorts): the pixel groups grown on from their cohorts
-# (growFromCohorts()) are grouped, within strata, into at most nCurveGroups curves for ws3.
+# (growFromCohorts()) are grouped, within strata, into nCurveGroups curves for ws3 (more when there
+# are more strata: one per stratum at least).
 
 # allotGroups(): how many groups each stratum gets, in proportion to its pixels, by largest
 # remainder, at least one each.
@@ -43,14 +44,30 @@ allotGroups <- function(nPixels, n) {
   out
 }
 
+# raiseCurveGroups(): the number of groups to use: nCurveGroups, or the number of strata when
+# there are more (each stratum needs a group), with one warning naming both numbers.
+#   strata: character, the stratum of each pixel group (pixelGroupStrata()$stratum; repeats
+#           allowed): counted from the cohorts, before any growth
+#   nCurveGroups: the target number of groups
+# Returns an integer.
+raiseCurveGroups <- function(strata, nCurveGroups) {
+  nCurveGroups <- as.integer(nCurveGroups)
+  nStrata <- length(unique(strata))
+  if (nStrata <= nCurveGroups) return(nCurveGroups)
+  warning("nCurveGroups (", nCurveGroups, ") is below the number of strata (", nStrata,
+          ", ecoregion x leading species x age class): ", nStrata,
+          " curve groups are used, one per stratum", call. = FALSE)
+  nStrata
+}
+
 # groupCurves(): the group of each grown pixel group.
 #   grown:  data.table(pixelGroup, t, speciesCode, B) (growFromCohorts())
 #   strata: data.table(pixelGroup, stratum, nPixels): each pixel group's stratum (ecoregion x
 #           leading species x age class, pixelGroupStrata()) and its pixels; only these pixel groups
 #           are grouped, and each must be in `grown`
-#   nCurveGroups: the most groups in all
-# Groups are allotted to strata by allotGroups() (stops if nCurveGroups is below the number of
-# strata, naming the number needed). Within a stratum, the members are grouped on their total
+#   nCurveGroups: the target number of groups; raised to the number of strata when below it, with a
+#           warning (raiseCurveGroups(); the fromCohorts event raises it before the growth)
+# Groups are allotted to strata by allotGroups(). Within a stratum, the members are grouped on their total
 # biomass at every saved t with stats::kmeans(algorithm = "Hartigan-Wong", iter.max = 50), the
 # initial centres being the members at evenly spaced quantiles of biomass at the horizon (the
 # distinct trajectories ordered by biomass at the horizon, then at the earlier t): no random draw,
@@ -82,7 +99,8 @@ groupCurves <- function(grown, strata, nCurveGroups) {
   rownames(mat) <- wide$pixelGroup
 
   perStratum <- st[, list(n = sum(nPixels)), by = stratum][order(stratum)]
-  k <- allotGroups(stats::setNames(perStratum$n, perStratum$stratum), as.integer(nCurveGroups))
+  k <- allotGroups(stats::setNames(perStratum$n, perStratum$stratum),
+                   raiseCurveGroups(perStratum$stratum, nCurveGroups))
   h <- ncol(mat)   # the horizon's column
   offset <- 0L
   warned <- list()
