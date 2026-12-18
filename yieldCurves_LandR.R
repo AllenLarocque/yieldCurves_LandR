@@ -16,7 +16,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.1.1"),
+  version = list(yieldCurves_LandR = "0.1.2"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -53,7 +53,20 @@ defineModule(sim, list(
                     paste("Boudewyn ecozone of the species keys; NA (default) uses each species'",
                           "ecozone_default of the lookup.")),
     defineParameter("minMerchAge", "integer", 15L, 0L, NA,
-                    "Age below which stands have no merchantable volume (passed to merchVolume()).")
+                    "Age below which stands have no merchantable volume (passed to merchVolume())."),
+    defineParameter("biomassCoreModule", "character", NA_character_, NA, NA,
+                    paste("For curves from cohorts (landrFromCohorts, not built yet): the run's pinned",
+                          "Biomass_core as SpaDES.project::getModule() takes it, e.g.",
+                          "\"PredictiveEcology/Biomass_core@<commit>\"; it is fetched into this module's",
+                          "folder, under submodules/, and run as a sub-simulation that grows every pixel",
+                          "group on from its cohorts (growFromCohorts()). Not used yet.")),
+    defineParameter("horizon", "integer", NA_integer_, 1L, NA,
+                    paste("For curves from cohorts (not built yet): years the pixel groups are grown on.",
+                          "NA (default): ws3Horizon x ws3PeriodLength of .globals. Not used yet.")),
+    defineParameter("saveInterval", "integer", NA_integer_, 1L, NA,
+                    paste("For curves from cohorts (not built yet): years between the grown states that",
+                          "are kept (the horizon is always kept). NA (default): ws3PeriodLength of",
+                          ".globals. Not used yet."))
   ),
   inputObjects = bindrows(
     expectsInput("yieldTablesCumulative", "data.table",

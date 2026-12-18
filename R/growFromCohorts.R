@@ -1,0 +1,114 @@
+# Grow every pixel group of a running LandR simulation on from its current cohorts, in a
+# Biomass_core sub-simulation without seeding or disturbance, over the ws3 planning horizon.
+
+#' Grow pixel groups on from their cohorts with Biomass_core
+#'
+#' Runs Biomass_core (the run's pinned copy, found in `modulePath`) as a sub-simulation from the
+#' given cohorts as they are (ages and biomass unchanged), with `seedingAlgorithm = "noSeeding"`
+#' and nothing else scheduled, and reads back `cohortData` every `saveInterval` years.
+#'
+#' The run is left as it was: `.Random.seed` is restored (removed if it did not exist), also on
+#' error; the options the sub-simulation sets are restored; the data.tables of `objects` are copied
+#' before Biomass_core sees them (it changes some by reference). Files are written only under
+#' `outputDir` (all simInit paths and reproducible's cache, temporary and input folders point
+#' there), which is deleted on exit. No cache is used.
+#'
+#' @param objects named list: the run's objects that Biomass_core expects (the names of
+#'   `SpaDES.core::inputObjects(module = "Biomass_core", path = modulePath)` found in
+#'   `envir(sim)`).
+#' @param cohortData,pixelGroupMap the cohorts and pixel groups to grow from (they replace those
+#'   of `objects`).
+#' @param horizon integer > 0: years to grow.
+#' @param saveInterval integer > 0: years between saved states; `horizon` is always saved.
+#' @param modulePath the folder holding `Biomass_core/`.
+#' @param outputDir a folder that does not exist yet; created, and deleted on exit.
+#' @param startTime the sub-simulation's start time (default 0). Biomass_core takes the
+#'   `speciesEcoregion` traits of the latest `year` at or before the current time, so a caller
+#'   whose traits change over time passes the run's `time(sim)`.
+#' @param params named list of further Biomass_core parameters (e.g. the run's `sppEquivCol`);
+#'   they override the defaults below.
+#' @return data.table(pixelGroup, t, speciesCode (character), B): biomass (g/m2) summed over the
+#'   cohorts of each species, `t` years from the start (0, saveInterval, ..., horizon). Every
+#'   (pixelGroup, speciesCode) of `t = 0` has a row at every `t`; B is 0 once its cohorts have died.
+growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInterval, modulePath,
+                            outputDir = tempfile("growFromCohorts_"), startTime = 0,
+                            params = list()) {
+  isCount <- function(x) length(x) == 1L && is.numeric(x) && !is.na(x) && x >= 1 && x == round(x)
+  if (!isCount(horizon))
+    stop("growFromCohorts: horizon must be a whole number of years >= 1, not ",
+         format(horizon), call. = FALSE)
+  if (!isCount(saveInterval))
+    stop("growFromCohorts: saveInterval must be a whole number of years >= 1, not ",
+         format(saveInterval), call. = FALSE)
+  horizon <- as.integer(horizon)
+  saveInterval <- as.integer(saveInterval)
+  if (file.exists(outputDir))
+    stop("growFromCohorts: outputDir ", outputDir, " exists already", call. = FALSE)
+
+  force(objects); force(cohortData); force(pixelGroupMap)
+  loadNamespace("SpaDES.core")  # its .onLoad sets the spades.* options that are saved below
+
+  ## the run's random stream: put back as found, also on error
+  genv <- globalenv()
+  hadSeed <- exists(".Random.seed", envir = genv, inherits = FALSE)
+  if (hadSeed) oldSeed <- get(".Random.seed", envir = genv, inherits = FALSE)
+  on.exit({
+    if (hadSeed) assign(".Random.seed", oldSeed, envir = genv)
+    else if (exists(".Random.seed", envir = genv, inherits = FALSE)) rm(".Random.seed", envir = genv)
+  }, add = TRUE)
+
+  dir.create(outputDir, recursive = TRUE)
+  on.exit(unlink(outputDir, recursive = TRUE), add = TRUE)
+  under <- function(x) file.path(outputDir, x)
+  oldOpts <- options(LandR.assertions = FALSE,
+                     spades.saveSimOnExit = FALSE,  # do not keep the sub-simulation in memory
+                     reproducible.useCache = FALSE,
+                     reproducible.inputPaths = NULL,
+                     reproducible.destinationPathShared = NULL,
+                     reproducible.cachePath = under("cache"),
+                     reproducible.tempPath = under("tmp"))
+  ## simInit() sets the spades.*Path options to its paths; keep the run's
+  pathOpts <- c("spades.cachePath", "spades.inputPath", "spades.outputPath", "spades.modulePath",
+                "spades.scratchPath")
+  oldOpts <- c(oldOpts, stats::setNames(lapply(pathOpts, getOption), pathOpts))
+  on.exit(options(oldOpts), add = TRUE)
+
+  objects <- lapply(objects, function(x) if (is.data.frame(x)) data.table::copy(x) else x)
+  objects$cohortData <- data.table::copy(cohortData)
+  objects$pixelGroupMap <- terra::deepcopy(pixelGroupMap)  # Biomass_core writes 0s into its map
+
+  saveTimes <- unique(c(seq(0L, horizon, by = saveInterval), horizon))
+  bcParams <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
+                   .plots = NULL, .useParallel = 1, .useCache = FALSE)
+  bcParams[names(params)] <- params
+  sim <- SpaDES.core::simInitAndSpades(
+    times = list(start = startTime, end = startTime + horizon),
+    modules = "Biomass_core",
+    params = list(Biomass_core = bcParams),
+    paths = list(modulePath = modulePath, inputPath = under("inputs"), outputPath = under("outputs"),
+                 cachePath = under("cache"), scratchPath = under("scratch")),
+    objects = objects,
+    outputs = data.frame(objectName = "cohortData", saveTime = startTime + saveTimes,
+                         eventPriority = 1, stringsAsFactors = FALSE),
+    debug = FALSE)
+  saved <- SpaDES.core::outputs(sim)
+  rm(list = ls(SpaDES.core::envir(sim), all.names = TRUE), envir = SpaDES.core::envir(sim))
+  saved <- saved[saved$saved %in% TRUE, , drop = FALSE]
+  if (!setequal(saved$saveTime - startTime, saveTimes))
+    stop("growFromCohorts: Biomass_core did not save cohortData at every t (",
+         paste(saveTimes, collapse = ", "), ")", call. = FALSE)
+
+  grown <- data.table::rbindlist(lapply(seq_len(nrow(saved)), function(i) {
+    cd <- readRDS(saved$file[i])
+    cd[, list(t = as.integer(round(saved$saveTime[i] - startTime)), B = sum(B)),
+       by = list(pixelGroup, speciesCode = as.character(speciesCode))]
+  }))
+  ## every (pixelGroup, species) of t = 0 at every t; B = 0 once its cohorts have died
+  start <- unique(grown[t == 0L, list(pixelGroup, speciesCode)])
+  grid <- start[, list(t = saveTimes), by = list(pixelGroup, speciesCode)]
+  out <- grown[grid, on = c("pixelGroup", "speciesCode", "t")]
+  out[is.na(B), B := 0L]
+  data.table::setcolorder(out, c("pixelGroup", "t", "speciesCode", "B"))
+  data.table::setorderv(out, c("pixelGroup", "t", "speciesCode"))
+  out[]
+}
