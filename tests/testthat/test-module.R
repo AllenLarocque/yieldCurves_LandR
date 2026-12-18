@@ -1,0 +1,85 @@
+suppressPackageStartupMessages(library(SpaDES.core))
+
+makeSim <- function(params = list(), objects = list(), withTables = TRUE) {
+  ls <- toyLandscape()
+  objs <- c(list(yieldTablesCumulative = toyYieldTables(), yieldTablesId = ls$yieldTablesId,
+                 cohortData = ls$cohortData, pixelGroupMap = ls$pixelGroupMap),
+            if (withTables) list(volumeTables = toyVolumeTables()))
+  objs[names(objects)] <- objects
+  simInit(times = list(start = 1, end = 1), modules = "yieldCurves_LandR",
+          params = list(yieldCurves_LandR = params, .globals = list(verbose = FALSE)),
+          paths = list(modulePath = moduleParent(), inputPath = tempfile("in_"),
+                       outputPath = tempfile("out_"), cachePath = tempfile("cache_")),
+          objects = objs)
+}
+run <- function(...) suppressMessages(spades(makeSim(...), debug = FALSE))
+
+test_that("metadata: version, parameters, inputs and the one output", {
+  md <- moduleMetadata(module = "yieldCurves_LandR", path = moduleParent())
+  expect_identical(md$version, numeric_version("0.1.0"))
+  expect_identical(md$outputObjects$objectName, "yieldCurves")
+  expect_true(all(c("yieldTablesCumulative", "yieldTablesCumulativeHeadstart", "yieldTablesId",
+                    "cohortData", "pixelGroupMap") %in% md$inputObjects$objectName))
+  p <- md$parameters
+  def <- function(n) p$default[[which(p$paramName == n)]]
+  expect_identical(def("existingCurves"), "landrMixFromBareGround")
+  expect_true(is.na(def("regenCurves")))
+  expect_identical(def("volumeRule"), "leadFixed")
+  expect_identical(def("volumeConversion"), "boudewynSplit")
+  expect_identical(def("boudewynJurisdiction"), "BC")
+  expect_true(is.na(def("boudewynEcozone")))
+  expect_identical(def("minMerchAge"), 15L)
+})
+
+test_that("init publishes a valid yieldCurves, one curve per table", {
+  sim <- run()
+  expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
+  expect_identical(sort(unique(sim$yieldCurves$curveID)),
+                   sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210")))
+  expect_true(all(sim$yieldCurves$source == "yieldCurves_LandR 0.1.0"))
+  expect_identical(max(sim$yieldCurves$age), 100L)
+})
+
+test_that("the parameters reach the curves: volumeRule and minMerchAge", {
+  a <- run()$yieldCurves
+  b <- run(list(volumeRule = "leadEachAge"))$yieldCurves
+  k <- "Pice_gla|Pice_gla+Popu_tre|3_211"
+  expect_false(isTRUE(all.equal(a[curveID == k & age == 40L, volume], b[curveID == k & age == 40L, volume])))
+  c60 <- run(list(minMerchAge = 60L))$yieldCurves
+  expect_true(all(c60[age < 60L, volume] == 0))
+})
+
+test_that("regenCurves landrMixHeadstart adds the head-start curves", {
+  hs <- toyYieldTables()
+  sim <- run(list(regenCurves = "landrMixHeadstart"),
+             list(yieldTablesCumulativeHeadstart = hs))
+  expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
+  expect_identical(sort(unique(sim$yieldCurves$curveID)),
+                   sort(c("Pice_gla|Pice_gla+Popu_tre|3_211", "Pice_gla|Pice_gla|3_210",
+                          "Pice_gla|Pice_gla+Popu_tre.hs|3_211", "Pice_gla|Pice_gla.hs|3_210")))
+})
+
+test_that("a head-start table without a plain counterpart stops; a missing head-start table stops", {
+  hs <- toyYieldTables()[yieldTableIndex == 1L][, yieldTableIndex := 5L]
+  expect_error(run(list(regenCurves = "landrMixHeadstart"),
+                   list(yieldTablesCumulativeHeadstart = hs)), "head-start table 5.*plain")
+  expect_error(run(list(regenCurves = "landrMixHeadstart")), "yieldTablesCumulativeHeadstart")
+})
+
+test_that("existingCurves and regenCurves: supported pairs, others stop naming the pair", {
+  expect_error(run(list(existingCurves = "landrFromCohorts")), "landrFromCohorts.*not built yet")
+  expect_error(run(list(existingCurves = "landrMixHeadstart")), "existingCurves.*landrMixHeadstart")
+  expect_error(run(list(regenCurves = "landrFromCohorts")), "regenCurves.*landrFromCohorts")
+  expect_error(run(list(regenCurves = "landrMixFromBareGround")),
+               "landrMixFromBareGround.*landrMixFromBareGround")
+})
+
+test_that("a species without Boudewyn keys stops at init, naming it, before any table is read", {
+  yt <- toyYieldTables()[speciesCode == "Pice_gla", speciesCode := "Xxxx_yyy"]
+  expect_error(run(objects = list(yieldTablesCumulative = yt)), "Xxxx_yyy")
+  expect_error(run(list(boudewynJurisdiction = "ZZ")), "ZZ")
+})
+
+test_that("a bad volumeRule stops at init", {
+  expect_error(run(list(volumeRule = "leadAny")), "volumeRule.*leadAny")
+})

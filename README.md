@@ -1,1 +1,64 @@
 # yieldCurves_LandR
+
+Yield curves for the ws3 harvest planner built on LandR growth. The module turns the growth tables of
+[Biomass_yieldTables](https://github.com/PredictiveEcology/Biomass_yieldTables) (Biomass_core grown
+from bare ground, one table per ecoregion and species set) into volume curves with
+[biomassVolumeConversion](https://github.com/AllenLarocque/biomassVolumeConversion), and publishes
+them as `yieldCurves` in the shared schema of `integrationSchemas` (the same slot as
+`yieldCurves_FEMIC`).
+
+This version (0.1.0) makes the curves from bare ground: `landrMixFromBareGround`, and with
+`regenCurves = "landrMixHeadstart"` the head-start tables as well. `landrFromCohorts` is not built
+yet; init stops if it is asked for.
+
+## Curves
+
+One curve per table, ages 0 to the table's last age.
+
+* **curveID**: `<lead>|<set>|<ecoregion>`, e.g. `Pinu_con|Pice_gla+Pinu_con+Popu_tre|3_210`. The set
+  is the table's species, sorted, joined by `+`; a head-start curve's set ends in `.hs`. The lead is
+  the species with most biomass at the table's peak total biomass (ties alphabetical). The ecoregion
+  is the `ecoregionGroup` of the pixels the table starts (`yieldTablesId`, pixels whose pixel group
+  has cohorts); init stops naming a table with pixels in two ecoregions or in none, and an ecoregion
+  or species containing white space, `?`, `|` (or `+` in a species).
+* **biomass**: Mg/ha of the whole stand (`yieldTables` g/m2 / 100). **volume**: m3/ha from
+  biomassVolumeConversion's `merchVolume()`; `native = "biomass"`, `conversion` is the method's
+  label, `utilisation` is `CanFI/<jurisdiction>`, `volumeBasis = "unknown"`, `source` is
+  `yieldCurves_LandR <version>`. The extra column `lowConfidence` is kept.
+
+## Parameters
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `existingCurves` | `"landrMixFromBareGround"` | curves for existing stands: `landrMixFromBareGround`, or `landrFromCohorts` (not built yet) |
+| `regenCurves` | `NA` | curves for regenerating stands: `NA`, `landrMixFromBareGround`, `landrMixHeadstart` |
+| `volumeRule` | `"leadFixed"` | `leadFixed`: the stand's total biomass is converted with the keys of one leading species per curve (today's behaviour); `leadEachAge`: with the species leading at each age; `perSpecies`: each species converted with its own keys, volumes summed (for comparison) |
+| `volumeConversion` | `"boudewynSplit"` | a biomassVolumeConversion method with direction `toVolume` |
+| `boudewynJurisdiction` | `"BC"` | Boudewyn `juris_id` for the species keys |
+| `boudewynEcozone` | `NA` | Boudewyn ecozone; `NA` uses each species' default from the lookup |
+| `minMerchAge` | `15L` | age below which volume is 0 |
+
+Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` and
+`(landrMixFromBareGround, landrMixHeadstart)`. Any other pair stops at init, naming it.
+
+## Inputs
+
+| Object | Class | Use |
+|---|---|---|
+| `yieldTablesCumulative` | data.table | `yieldTableIndex`, `speciesCode`, `age`, `biomass` (g/m2) |
+| `yieldTablesCumulativeHeadstart` | data.table | optional; needed for `regenCurves = "landrMixHeadstart"`; same `yieldTableIndex` values as the plain tables (init stops on a head-start table with no plain one) |
+| `yieldTablesId` | data.table | `pixelIndex`, `yieldTableIndex` |
+| `cohortData`, `pixelGroupMap` | data.table, SpatRaster | the cohorts at the start; give each table its ecoregion |
+| `volumeTables` | list | optional; the conversion tables (`biomassVolumeConversion::merchVolumeTables()`); when `NULL` they are fetched with `prepInputs()` into `inputPath(sim)` |
+
+## Outputs
+
+`yieldCurves` (data.table, `integrationSchemas::yieldCurvesColumns()` plus `lowConfidence`).
+
+Init checks, before any table is fetched, that every species of the tables has Boudewyn keys, and
+stops naming those that have none.
+
+## Tests
+
+`tests/testthat` runs offline: reproducible's shared folder and URLs are blocked
+(`helper-isolation.R`) and the conversion tables are small copies of NFI Appendix 2 rows.
