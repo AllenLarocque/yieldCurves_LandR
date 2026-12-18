@@ -74,3 +74,44 @@ checkFromCohortsSettings <- function(p) {
   for (nm in c("horizon", "saveInterval")) count(nm, naOk = TRUE)
   invisible(TRUE)
 }
+
+# checkFromCohortsSchedule(): with landrFromCohorts, the settings that must agree with the modules
+# that read this module's outputs, when they are in the simulation.
+#   own:     this module's parameters (P(sim))
+#   modules: the simulation's module names
+#   params:  params(sim)
+# - ageClassWidth must be a multiple of ws3PeriodLength (a group's curve is anchored at ws3's
+#   floored age; within a class a period wide, every member has that age).
+# - With biomass_ws3Harvest, its ws3PeriodLength must equal this module's (the events must fall on
+#   its plans).
+# - With standInventory_LandR and biomass_ws3Harvest, fromCohorts (priority 1) < inventoryPriority
+#   < planPriority: the inventory each plan reads must be built after this event, with its curves.
+#   At equal priorities the plan, scheduled a period ahead, can run before that year's build.
+# Stops, naming the parameters, otherwise.
+checkFromCohortsSchedule <- function(own, modules, params) {
+  if (own$ageClassWidth %% own$ws3PeriodLength != 0)
+    stop("yieldCurves_LandR: ageClassWidth (", own$ageClassWidth, ") must be a multiple of ",
+         "ws3PeriodLength (", own$ws3PeriodLength, "): each curve is anchored at ws3's floored age ",
+         "class", call. = FALSE)
+  value <- function(mod, nm, default) {
+    v <- params[[mod]][[nm]]
+    if (is.null(v)) default else as.numeric(v)
+  }
+  if ("biomass_ws3Harvest" %in% modules) {
+    theirs <- value("biomass_ws3Harvest", "ws3PeriodLength", 10)
+    if (!isTRUE(all.equal(theirs, as.numeric(own$ws3PeriodLength))))
+      stop("yieldCurves_LandR: ws3PeriodLength (", own$ws3PeriodLength, ") differs from biomass_ws3Harvest's (",
+           theirs, "); set both to the same value, e.g. through .globals", call. = FALSE)
+  }
+  if (all(c("standInventory_LandR", "biomass_ws3Harvest") %in% modules)) {
+    inv <- value("standInventory_LandR", "inventoryPriority", 2)
+    plan <- value("biomass_ws3Harvest", "planPriority", 2)
+    if (!(1 < inv && inv < plan))
+      stop("yieldCurves_LandR: with existingCurves = \"landrFromCohorts\" the events must run in the ",
+           "order fromCohorts (priority 1) < standInventory_LandR's build (inventoryPriority = ", inv,
+           ") < biomass_ws3Harvest's ws3Plan (planPriority = ", plan, "), so that each plan reads an ",
+           "inventory classified with this plan's curves; set biomass_ws3Harvest's planPriority above ",
+           "inventoryPriority, e.g. planPriority = 2.25 as harvestIntegration does", call. = FALSE)
+  }
+  invisible(TRUE)
+}

@@ -82,11 +82,14 @@ defineModule(sim, list(
                           "there are more strata). The ws3 model also holds the regenerated-stand curves.")),
     defineParameter("ageClassWidth", "integer", 10L, 1L, NA,
                     paste("For curves from cohorts: width (years) of the age classes of the strata",
-                          "(pixel groups' biomass-weighted mean age).")),
+                          "(pixel groups' biomass-weighted mean age); a multiple of ws3PeriodLength (init",
+                          "stops otherwise), best equal to it: then every stand of a curve has the age ws3",
+                          "reads its start at.")),
     defineParameter("ws3PeriodLength", "integer", 10L, 1L, NA,
                     paste("For curves from cohorts: years between ws3 plans, so between fromCohorts events",
-                          "(the first at the start); the same value as biomass_ws3Harvest's, e.g. through",
-                          ".globals.")),
+                          "(the first at the start), and ws3's age classes, at which curves are anchored;",
+                          "the same value as biomass_ws3Harvest's, e.g. through .globals (init stops if",
+                          "biomass_ws3Harvest is in the simulation with another value).")),
     defineParameter("ws3Horizon", "integer", 10L, 1L, NA,
                     paste("For curves from cohorts: ws3's horizon in periods, as biomass_ws3Harvest's;",
                           "with ws3PeriodLength, the default growth horizon."))
@@ -121,8 +124,9 @@ defineModule(sim, list(
                                "from the biomass of the whole stand (Mg/ha, column biomass) by",
                                "volumeRule; head-start curves (set suffix .hs) added when regenCurves",
                                "is landrMixHeadstart. With landrFromCohorts, re-published at every",
-                               "fromCohorts event: the from-cohorts curves <lead>|a<a0>g<n>|<ecoregion> (ages",
-                               "0 and a0 + t, t = 0, saveInterval, ..., horizon) and all the bare-ground (and",
+                               "fromCohorts event: the from-cohorts curves <lead>|a<anchor>g<n>|<ecoregion> (ages",
+                               "0 and anchor + t, t = 0, saveInterval, ..., horizon; anchor: the members' mean",
+                               "age floored to ws3PeriodLength) and all the bare-ground (and",
                                "head-start) curves.")),
     createsOutput("curveFallbacks", "function",
                   desc = paste("function(curveID, available) (makeBareGroundFallbacks()): candidate curves",
@@ -159,7 +163,8 @@ doEvent.yieldCurves_LandR <- function(sim, eventTime, eventType) {
     init = {
       sim <- InitLandRCurves(sim)
       if (identical(P(sim)$existingCurves, "landrFromCohorts"))
-        ## priority 1: before standInventory_LandR's build and biomass_ws3Harvest's ws3Plan (2)
+        ## priority 1: before standInventory_LandR's build and biomass_ws3Harvest's ws3Plan, whose
+        ## order init checks (checkFromCohortsSchedule())
         sim <- scheduleEvent(sim, start(sim), "yieldCurves_LandR", "fromCohorts", eventPriority = 1)
     },
     fromCohorts = {
@@ -177,7 +182,10 @@ InitLandRCurves <- function(sim) {
   cfg <- checkCurveSettings(P(sim)$existingCurves, P(sim)$regenCurves)
   checkVolumeRule(P(sim)$volumeRule)
   fromCohorts <- identical(P(sim)$existingCurves, "landrFromCohorts")
-  if (fromCohorts) checkFromCohortsSettings(P(sim))
+  if (fromCohorts) {
+    checkFromCohortsSettings(P(sim))
+    checkFromCohortsSchedule(P(sim), unlist(SpaDES.core::modules(sim)), params(sim))
+  }
   for (nm in c("yieldTablesCumulative", "yieldTablesId", "cohortData", "pixelGroupMap"))
     if (is.null(sim[[nm]])) stop("yieldCurves_LandR: the input ", nm, " is needed at init", call. = FALSE)
   if (cfg$headstart && is.null(sim$yieldTablesCumulativeHeadstart))
@@ -187,7 +195,8 @@ InitLandRCurves <- function(sim) {
   keysArgs <- list(jurisdiction = P(sim)$boudewynJurisdiction, ecozone = P(sim)$boudewynEcozone)
   species <- sort(unique(as.character(c(sim$yieldTablesCumulative$speciesCode,
                                         if (cfg$headstart) sim$yieldTablesCumulativeHeadstart$speciesCode,
-                                        if (fromCohorts) as.character(sim$cohortData$speciesCode)))))
+                                        if (fromCohorts) c(as.character(sim$cohortData$speciesCode),
+                                                           as.character(sim$species$speciesCode))))))
   # fail before any table is fetched: every species needs Boudewyn keys (stops naming those without)
   biomassVolumeConversion::boudewynKeys(species, jurisdiction = keysArgs$jurisdiction,
                                         ecozone = keysArgs$ecozone)
@@ -247,9 +256,9 @@ FromCohortsEvent <- function(sim) {
                            params = bcParams)
   info <- pixelGroupStrata(sim$cohortData, sim$pixelGroupMap, P(sim)$ageClassWidth)
   groups <- groupCurves(grown, info[, list(pixelGroup, stratum, nPixels)], P(sim)$nCurveGroups)
-  ids <- groupCurveIDs(groups, info)
+  ids <- groupCurveIDs(groups, info, P(sim)$ws3PeriodLength)
   source <- paste("yieldCurves_LandR", as.character(moduleVersion(currentModule(sim), sim = sim)))
-  fc <- fromCohortsCurves(grown, groups, info, P(sim)$volumeRule,
+  fc <- fromCohortsCurves(grown, groups, info, P(sim)$ws3PeriodLength, P(sim)$volumeRule,
                           list(jurisdiction = P(sim)$boudewynJurisdiction, ecozone = P(sim)$boudewynEcozone),
                           biomassVolumeConversion::merchVolumeMethod(P(sim)$volumeConversion),
                           volumeTablesOf(sim), as.integer(P(sim)$minMerchAge), source = source)

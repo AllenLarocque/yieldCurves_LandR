@@ -48,12 +48,18 @@ pixelGroupStrata <- function(cohortData, pixelGroupMap, ageClassWidth) {
 # groupCurveIDs(): the curve ID of each group.
 #   groups: data.table(pixelGroup, group) (groupCurves())
 #   ages:   data.table(pixelGroup, ecoregion, lead, age, nPixels) (pixelGroupStrata())
-# A group's a0 is the pixel-weighted mean age of its members, rounded (round()); its lead and
+#   periodLength: ws3's period (years)
+# A group's anchor is the age ws3 gives its stands: biomass_ws3Harvest floors a stand's age to a
+# multiple of the period (ws3AgeClass()), so anchor = floor(a0 / periodLength) * periodLength, a0
+# being the pixel-weighted mean age of the members. When the strata's age classes are a period wide
+# (ageClassWidth = ws3PeriodLength), every member's floored age is the anchor. Its lead and
 # ecoregion are those of most of its pixels (one each when the groups come from groupCurves(), which
-# never crosses strata). The ID is "<lead>|a<a0, 3 digits>g<n, 2 digits or more>|<ecoregion>", n
-# numbering the groups of each ecoregion 1.. in the order of their group number, so IDs are unique.
-# Returns data.table(group, curveID, a0, lead, ecoregion, nPixels), ordered by group.
-groupCurveIDs <- function(groups, ages) {
+# never crosses strata). The ID is "<lead>|a<anchor, 3 digits>g<n, 2 digits or more>|<ecoregion>",
+# n numbering the groups of each ecoregion 1.. in the order of their group number, so IDs are unique.
+# Returns data.table(group, curveID, anchor, lead, ecoregion, nPixels), ordered by group.
+groupCurveIDs <- function(groups, ages, periodLength) {
+  if (length(periodLength) != 1L || is.na(periodLength) || periodLength < 1)
+    stop("periodLength must be a single number >= 1", call. = FALSE)
   m <- data.table::as.data.table(ages)[data.table::as.data.table(groups)[, list(pixelGroup, group)],
                                        on = "pixelGroup"]
   if (anyNA(m$nPixels))
@@ -63,29 +69,32 @@ groupCurveIDs <- function(groups, ages) {
     s <- tapply(w, x, sum)
     names(s)[order(-s, names(s))][1L]
   }
-  g <- m[, list(a0 = as.integer(round(sum(age * nPixels) / sum(nPixels))),
+  g <- m[, list(anchor = as.integer(floor(sum(age * nPixels) / sum(nPixels) / periodLength) * periodLength),
                 lead = majority(lead, nPixels), ecoregion = majority(ecoregion, nPixels),
                 nPixels = sum(nPixels)), by = group][order(group)]
-  if (any(g$a0 > 999L)) stop("a group's age is above 999", call. = FALSE)
+  if (any(g$anchor > 999L)) stop("a group's age is above 999", call. = FALSE)
   .checkIdPart(g$lead, "lead species", "[[:space:]?|+]")
   .checkIdPart(g$ecoregion, "ecoregion", "[[:space:]?|]")
   g[, n := seq_len(.N), by = ecoregion]
-  g[, curveID := sprintf("%s|a%03dg%02d|%s", lead, a0, n, ecoregion)]
-  g[, list(group, curveID, a0, lead, ecoregion, nPixels)]
+  g[, curveID := sprintf("%s|a%03dg%02d|%s", lead, anchor, n, ecoregion)]
+  g[, list(group, curveID, anchor, lead, ecoregion, nPixels)]
 }
 
 # fromCohortsCurves(): one yieldCurves curve per group.
 #   grown:  data.table(pixelGroup, t, speciesCode, B) (growFromCohorts(), B in g/m2)
 #   groups: data.table(pixelGroup, group) (groupCurves())
 #   ages:   data.table(pixelGroup, ecoregion, lead, age, nPixels) (pixelGroupStrata())
+#   periodLength: ws3's period (years), for the anchor (groupCurveIDs())
 #   volumeRule, keysArgs, method, tables, minMerchAge, source: as for bareGroundCurves()
 # A group's biomass of each species at each t is the pixel-weighted mean of its members' (a species
-# a member lacks counts 0 for it); it is placed at age a0 + t (groupCurveIDs()), with one more row
-# at age 0 holding the t = 0 values (none when a0 is 0), and converted by curveVolume().
+# a member lacks counts 0 for it); it is placed at age anchor + t (groupCurveIDs()), so ws3 reads
+# the t = 0 values at the age it gives the group's stands, with one more row at age 0 holding the
+# t = 0 values (none when the anchor is 0), and converted by curveVolume(). The members' rows are
+# summed into (group, t, species) without a joined copy of `grown`.
 # Returns the curves as bareGroundCurves() does (yieldCurves columns and lowConfidence), validated.
-fromCohortsCurves <- function(grown, groups, ages, volumeRule, keysArgs, method, tables, minMerchAge,
-                              source = "yieldCurves_LandR") {
-  ids <- groupCurveIDs(groups, ages)
+fromCohortsCurves <- function(grown, groups, ages, periodLength, volumeRule, keysArgs, method, tables,
+                              minMerchAge, source = "yieldCurves_LandR") {
+  ids <- groupCurveIDs(groups, ages, periodLength)
   members <- data.table::as.data.table(groups)[, list(pixelGroup, group)][
     data.table::as.data.table(ages)[, list(pixelGroup, nPixels)], on = "pixelGroup", nomatch = NULL]
   gr <- data.table::as.data.table(grown)
@@ -93,10 +102,14 @@ fromCohortsCurves <- function(grown, groups, ages, volumeRule, keysArgs, method,
   if (length(absent))
     stop("fromCohortsCurves: pixel group(s) ", paste(utils::head(absent, 5L), collapse = ", "),
          " are not in grown", call. = FALSE)
-  g <- gr[members, on = "pixelGroup", nomatch = NULL]
-  sb <- g[, list(B = sum(as.numeric(B) * nPixels)), by = list(group, t, speciesCode)]
-  sb[ids, on = "group", `:=`(B = B / i.nPixels, a0 = i.a0, curveID = i.curveID)]
-  sb <- rbind(sb[t == 0L & a0 > 0L][, age := 0L], sb[, age := a0 + t])
+  ## two vectors the length of grown (each row's group and pixel-weighted B), no joined copy
+  idx <- match(gr$pixelGroup, members$pixelGroup)
+  rowGroup <- members$group[idx]
+  w <- as.numeric(gr$B) * as.numeric(members$nPixels)[idx]
+  sb <- gr[, list(B = sum(w[.I])), by = list(group = rowGroup, t, speciesCode)][!is.na(group)]
+  rm(idx, rowGroup, w)
+  sb[ids, on = "group", `:=`(B = B / i.nPixels, anchor = i.anchor, curveID = i.curveID)]
+  sb <- rbind(sb[t == 0L & anchor > 0L][, age := 0L], sb[, age := anchor + t])
   speciesB <- sb[, list(curveID, age = as.integer(age), speciesCode = as.character(speciesCode),
                         biomass_gm2 = B)]
   jurisdiction <- if (is.null(keysArgs$jurisdiction)) "BC" else keysArgs$jurisdiction
@@ -270,12 +283,18 @@ makeFromCohortsFallbacks <- function(base, bareIDs) {
 
 # biomassCorePath(): the module path holding the Biomass_core that grows the cohorts: the first of
 # `modulePath` with a Biomass_core folder (the run's pinned copy); else, when `biomassCoreModule` is
-# set, `<ownDir>/submodules`, where SpaDES.project::getModule() fetches it; else it stops.
-biomassCorePath <- function(modulePath, biomassCoreModule, ownDir) {
+# set, `<ownDir>/submodules`, where SpaDES.project::getModule() fetches it (stops with a clear
+# message if SpaDES.project is not installed; `hasPackage` is for tests); else it stops.
+biomassCorePath <- function(modulePath, biomassCoreModule, ownDir,
+                            hasPackage = function(p) requireNamespace(p, quietly = TRUE)) {
   has <- function(p) file.exists(file.path(p, "Biomass_core", "Biomass_core.R"))
   hit <- modulePath[has(modulePath)]
   if (length(hit)) return(hit[[1L]])
   if (length(biomassCoreModule) == 1L && !is.na(biomassCoreModule) && nzchar(biomassCoreModule)) {
+    if (!hasPackage("SpaDES.project"))
+      stop("yieldCurves_LandR: biomassCoreModule = \"", biomassCoreModule, "\" is fetched with ",
+           "SpaDES.project::getModule(), but SpaDES.project is not installed; install it, or put ",
+           "Biomass_core in the module path", call. = FALSE)
     sub <- file.path(ownDir, "submodules")
     dir.create(sub, showWarnings = FALSE, recursive = TRUE)
     SpaDES.project::getModule(biomassCoreModule, modulePath = sub)

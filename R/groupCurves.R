@@ -56,7 +56,9 @@ allotGroups <- function(nPixels, n) {
 # distinct trajectories ordered by biomass at the horizon, then at the earlier t): no random draw,
 # so the result is the same on every call and .Random.seed is not touched. A stratum with no more
 # distinct trajectories than groups gives each distinct trajectory its own group (identical
-# trajectories share one). Groups are numbered 1.. over all strata: strata in sorted order, and
+# trajectories share one). kmeans' warnings (e.g. "did not converge in 50 iterations") are
+# collected and given as one warning at the end, naming the strata. Groups are numbered 1.. over
+# all strata: strata in sorted order, and
 # within a stratum by ascending mean biomass at the horizon.
 # Returns data.table(pixelGroup, group), ordered by pixelGroup.
 groupCurves <- function(grown, strata, nCurveGroups) {
@@ -83,6 +85,7 @@ groupCurves <- function(grown, strata, nCurveGroups) {
   k <- allotGroups(stats::setNames(perStratum$n, perStratum$stratum), as.integer(nCurveGroups))
   h <- ncol(mat)   # the horizon's column
   offset <- 0L
+  warned <- list()
   out <- vector("list", nrow(perStratum))
   for (i in seq_len(nrow(perStratum))) {
     pg <- sort(st$pixelGroup[st$stratum == perStratum$stratum[i]])
@@ -101,8 +104,13 @@ groupCurves <- function(grown, strata, nCurveGroups) {
       cl <- rep(1L, nrow(x))
     } else {
       pos <- unique(as.integer(round(1 + (seq_len(k[[i]]) - 1) * (nd - 1) / (k[[i]] - 1))))
-      km <- stats::kmeans(x, centers = distinct[pos, , drop = FALSE], iter.max = 50L,
-                          algorithm = "Hartigan-Wong")
+      km <- withCallingHandlers(
+        stats::kmeans(x, centers = distinct[pos, , drop = FALSE], iter.max = 50L,
+                      algorithm = "Hartigan-Wong"),
+        warning = function(w) {
+          warned[[length(warned) + 1L]] <<- c(perStratum$stratum[i], conditionMessage(w))
+          invokeRestart("muffleWarning")
+        })
       cl <- km$cluster
     }
     # renumber by ascending mean biomass at the horizon (ties: first cluster number)
@@ -111,6 +119,13 @@ groupCurves <- function(grown, strata, nCurveGroups) {
     rank <- match(cl, used[order(meanH, used)])
     out[[i]] <- data.table::data.table(pixelGroup = pg, group = offset + as.integer(rank))
     offset <- offset + length(used)
+  }
+  if (length(warned)) {
+    w <- do.call(rbind, warned)
+    st <- unique(w[, 1L])
+    warning("groupCurves: stats::kmeans() warned in ", length(st), " stratum/strata (",
+            paste(utils::head(st, 10L), collapse = ", "), if (length(st) > 10L) ", ...", "): ",
+            paste(unique(w[, 2L]), collapse = "; "), call. = FALSE)
   }
   data.table::rbindlist(out)[order(pixelGroup)]
 }

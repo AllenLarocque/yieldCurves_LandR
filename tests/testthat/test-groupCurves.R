@@ -72,3 +72,17 @@ test_that("groupCurves: a pixel group of strata not in grown stops", {
   toy <- toyGrown()
   expect_error(groupCurves(toy$grown[pixelGroup != 3L], toy$strata, 10L), "pixel group.*3.*not in grown")
 })
+
+test_that("groupCurves: kmeans warnings come as one warning naming the strata", {
+  toy <- toyGrown(nA = 200L, nB = 50L)
+  kmeansReal <- stats::kmeans
+  testthat::local_mocked_bindings(
+    kmeans = function(...) { warning("did not converge in 50 iterations"); kmeansReal(...) },
+    .package = "stats")
+  w <- testthat::capture_warnings(g <- groupCurves(toy$grown, toy$strata, 10L))
+  expect_length(w, 1L)
+  expect_match(w, "2 stratum/strata \\(A, B\\).*did not converge in 50 iterations")
+  ## the grouping itself is unchanged
+  testthat::local_mocked_bindings(kmeans = kmeansReal, .package = "stats")
+  expect_identical(g, groupCurves(toy$grown, toy$strata, 10L))
+})

@@ -7,7 +7,8 @@
   pixel group is grown on from its cohorts in the run's Biomass_core (`growFromCohorts()`, from
   `time(sim)`, with the run's Biomass_core parameters), the grown pixel groups are grouped within
   ecoregion x leading species x age class into at most `nCurveGroups` curves
-  (`<lead>|a<age>g<n>|<ecoregion>`), and `yieldCurves` (these and the bare-ground curves),
+  (`<lead>|a<age>g<n>|<ecoregion>`, placed at ws3's age class: the members' mean age floored to
+  `ws3PeriodLength`), and `yieldCurves` (these and the bare-ground curves),
   `standClassifier` and the new output `regenCurveMap` are re-published. The run's random stream is
   left as found.
 * The classifier keeps each pixel's curve by `pixelIndex`; pixels without cohorts at the last event
@@ -15,7 +16,14 @@
   the fallbacks offer bare-ground curves only.
 * New parameters `nCurveGroups` (1000), `ageClassWidth` (10), `ws3PeriodLength` (10), `ws3Horizon`
   (10); `biomassCoreModule`, `horizon` and `saveInterval` are now used (with `landrFromCohorts`).
-  Biomass_core is taken from the module path when it is there, else fetched from `biomassCoreModule`.
+  Biomass_core is taken from the module path when it is there, else fetched from `biomassCoreModule`
+  (with SpaDES.project, checked).
+* With `landrFromCohorts`, init stops when `ageClassWidth` is not a multiple of `ws3PeriodLength`,
+  when biomass_ws3Harvest's `ws3PeriodLength` differs, and when standInventory_LandR and
+  biomass_ws3Harvest do not run in the order build < plan after this event (set biomass_ws3Harvest's
+  `planPriority` above `inventoryPriority`, e.g. 2.25); and it checks the Boudewyn keys of every
+  species of `cohortData` and of the `species` table. kmeans warnings come as one warning per event,
+  naming the strata.
 * At the defaults (`landrMixFromBareGround`) runs are unchanged: same curves, classifier and
   fallbacks, no `regenCurveMap`, no new event.
 

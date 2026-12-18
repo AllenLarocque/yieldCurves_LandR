@@ -75,18 +75,33 @@ needs regenerated-stand curves, since a from-cohorts curve starts at its stands'
 ## Init checks
 
 Init checks, before any table is fetched, that every species of the tables (and, with
-`landrFromCohorts`, of `cohortData`) has Boudewyn keys, and stops naming those that have none.
+`landrFromCohorts`, of `cohortData` and of the `species` table when the run has one, so a species
+that establishes later is covered) has Boudewyn keys, and stops naming those that have none.
+
+With `landrFromCohorts`, init also stops, naming the parameters:
+
+* when `ageClassWidth` is not a multiple of `ws3PeriodLength` (curves are anchored at ws3's age
+  classes, below);
+* when biomass_ws3Harvest is in the simulation and its `ws3PeriodLength` differs from this module's
+  (the events must fall on its plans);
+* when standInventory_LandR and biomass_ws3Harvest are both in the simulation and the order
+  `fromCohorts` (priority 1) < `inventoryPriority` < `planPriority` does not hold. Each plan must
+  read an inventory classified after this year's event; at equal priorities (both modules' default
+  is 2) the plan, scheduled a period ahead, can run before that year's build and read last plan's
+  curve IDs, which are no longer in `yieldCurves`. Set biomass_ws3Harvest's `planPriority` above
+  `inventoryPriority`, e.g. `planPriority = 2.25` as harvestIntegration does.
 
 ## Curves from cohorts
 
 With `existingCurves = "landrFromCohorts"`, init makes the bare-ground (and head-start) curves as
 above and schedules the event `fromCohorts` at the start and every `ws3PeriodLength` years, at
-priority 1: before standInventory_LandR's build and biomass_ws3Harvest's `ws3Plan` (both at 2). The
-event:
+priority 1: before standInventory_LandR's build (`inventoryPriority`) and biomass_ws3Harvest's
+`ws3Plan` (`planPriority`, which must be above `inventoryPriority`; see Init checks). The event:
 
 1. grows every pixel group on from its cohorts for `horizon` years (`growFromCohorts()`, below) in the
    run's Biomass_core, from `time(sim)`, with the run's Biomass_core parameters (`params(sim)$Biomass_core`
-   without the fixed growth-only settings);
+   without the settings `growFromCohorts()` fixes, among them `growthInitialTime` and
+   `.plotInitialTime`, which it sets to `time(sim)`);
 2. puts each pixel group with pixels in a stratum: ecoregion x leading species (most B) x age class
    (its B-weighted mean age, `ageClassWidth` years per class);
 3. allots `nCurveGroups` groups to the strata in proportion to their pixels (largest remainder, at
@@ -94,12 +109,18 @@ event:
    pixel groups of each stratum on their total biomass at every saved year with `stats::kmeans()`
    (Hartigan-Wong, 50 iterations, starting centres at evenly spaced quantiles of biomass at the
    horizon: no random draw); a stratum with no more distinct trajectories than groups gives each its
-   own;
+   own. kmeans' warnings ("did not converge", "Quick-TRANSfer stage steps exceeded") are gathered
+   into one warning per event naming the strata; the grouping is still deterministic;
 4. makes one curve per group: each species' biomass is the pixel-weighted mean of the members', placed
-   at ages `a0 + t` (`a0` the members' pixel-weighted mean age, rounded), plus age 0 with the `t = 0`
-   values, and converted to volume by `volumeRule` as the bare-ground curves are. The ID is
-   `<lead>|a<a0, 3 digits>g<n>|<ecoregion>`, e.g. `Pinu_con|a085g03|3_210` (`n` numbers the groups of
-   the ecoregion);
+   at ages `anchor + t`, plus age 0 with the `t = 0` values, and converted to volume by `volumeRule`
+   as the bare-ground curves are. The anchor is the age ws3 gives the group's stands:
+   biomass_ws3Harvest floors a stand's age to a multiple of the period, so
+   `anchor = floor(a0 / ws3PeriodLength) * ws3PeriodLength`, `a0` being the members' pixel-weighted
+   mean age. With `ageClassWidth = ws3PeriodLength` (the defaults) every member's floored age is the
+   anchor, so ws3 reads the group's `t = 0` value at the age its stands have (with a wider class, a
+   multiple of the period, members in the class's later periods are read early). The ID is
+   `<lead>|a<anchor, 3 digits>g<n>|<ecoregion>`, e.g. `Pinu_con|a080g03|3_210` (`n` numbers the groups
+   of the ecoregion);
 5. publishes `yieldCurves` (these curves and all the bare-ground ones), records in the classifier the
    curve of each pixel (by `pixelIndex`: pixel groups are renumbered every year), and publishes
    `regenCurveMap`.
@@ -121,9 +142,17 @@ then sends the curve's clear-cut stands to that curve (biomass_ws3Harvest 0.4.0,
 **Costs.** One Biomass_core run over `horizon` years per plan, as long as the run's own growth over
 those years (design estimate for TSA 40: about 7 s a year, so about 12 minutes per plan for a 100-year
 horizon); memory for one saved `cohortData` per `saveInterval` (TSA 40: about 20 MB each). The
-grouping is small next to that. On Biomass_yieldTables' small fixture (44 pixel groups), one event
-takes about 4 s. ws3 holds `nCurveGroups` + the regenerated-stand curves as development types; the
-from-cohorts IDs change at every plan.
+grouping is small next to that: the grown table (TSA 40, 371,000 pixel groups, 11 saved years:
+about 12 million rows, about 250 MB) is summed into groups through two vectors of its length (about
+150 MB at that scale) rather than a joined copy; `growFromCohorts()` itself holds the saved cohort
+tables while it reads them. On Biomass_yieldTables' small fixture (44 pixel groups), one event takes
+about 4 s.
+
+**ws3 development types.** Each plan publishes at most `nCurveGroups` from-cohorts curves plus the
+bare-ground (and head-start) curves. The from-cohorts IDs change at every plan, and biomass_ws3Harvest
+builds its ws3 model once and keeps the development types of earlier plans (their area is cleared,
+the types stay), so the types accumulate over a run: up to `nCurveGroups` new ones per plan (times the
+zone combinations with harvest zones). The cost over many plans is to be measured.
 
 ## Growing pixel groups from their cohorts
 

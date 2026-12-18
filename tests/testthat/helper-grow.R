@@ -23,3 +23,21 @@ growFixture <- function() {
   .growFixture$objects
 }
 
+
+# The Biomass_core parameter list a run started at 0 holds (params(sim)$Biomass_core after simInit():
+# every default, growthInitialTime and .plotInitialTime = 0).
+biomassCoreRunParams <- function() {
+  if (is.null(.growFixture$runParams)) {
+    d <- tempfile("runParams_")
+    on.exit(unlink(d, recursive = TRUE), add = TRUE)
+    objs <- lapply(growFixture(), function(x) if (is.data.frame(x)) data.table::copy(x) else x)
+    s <- suppressMessages(SpaDES.core::simInit(
+      times = list(start = 0, end = 10), modules = "Biomass_core",
+      paths = list(modulePath = Sys.getenv("YCL_BIOMASS_CORE"), inputPath = file.path(d, "in"),
+                   outputPath = file.path(d, "out"), cachePath = file.path(d, "cache"),
+                   scratchPath = file.path(d, "scratch")),
+      objects = objs))
+    .growFixture$runParams <- SpaDES.core::params(s)$Biomass_core
+  }
+  .growFixture$runParams
+}

@@ -23,7 +23,7 @@ fixtureTables <- function(cohortData, pixelGroupMap) {
                                               yieldTableIndex = sets$yieldTableIndex[match(pg[px], sets$pixelGroup)]))
 }
 
-fromCohortsSim <- function(params = list(), end = 0, map = NULL, headstart = FALSE) {
+fromCohortsSim <- function(params = list(), end = 0, map = NULL, headstart = FALSE, bcParams = NULL) {
   objs <- lapply(growFixture(), function(x) if (is.data.frame(x)) data.table::copy(x) else x)
   if (!is.null(map)) objs$pixelGroupMap <- map
   objs <- c(objs, fixtureTables(objs$cohortData, objs$pixelGroupMap),
@@ -39,6 +39,8 @@ fromCohortsSim <- function(params = list(), end = 0, map = NULL, headstart = FAL
                               inputPath = tempfile("in_"), outputPath = tempfile("out_"),
                               cachePath = tempfile("cache_"), scratchPath = tempfile("scratch_")),
                  objects = objs)
+  ## the run's Biomass_core parameters, as a run with Biomass_core holds them
+  if (!is.null(bcParams)) params(sim)$Biomass_core <- bcParams
   suppressMessages(spades(sim, debug = FALSE))
 }
 
@@ -134,4 +136,20 @@ test_that("fromCohorts: .Random.seed unchanged by the event; republished at ever
   hs <- fromCohortsSim(list(regenCurves = "landrMixHeadstart"), headstart = TRUE)
   expect_true(all(grepl(".hs|", hs$regenCurveMap$regenCurveID, fixed = TRUE)))
   expect_true(all(hs$regenCurveMap$regenCurveID %in% hs$yieldCurves$curveID))
+})
+
+test_that("fromCohorts: two events with the run's Biomass_core parameters (growthInitialTime = start)", {
+  skipWithoutFixture()
+  bc <- biomassCoreRunParams()
+  expect_equal(as.numeric(bc$growthInitialTime), 0)
+  sim <- fromCohortsSim(end = 5, bcParams = bc)
+  ev <- completed(sim)[eventType == "fromCohorts"]
+  expect_identical(as.numeric(ev$eventTime), c(0, 5))
+  expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
+  expect_true(all(c(sim$regenCurveMap$curveID, sim$regenCurveMap$regenCurveID) %in% sim$yieldCurves$curveID))
+})
+
+test_that("fromCohorts: ageClassWidth not a multiple of ws3PeriodLength stops at init", {
+  skipWithoutFixture()
+  expect_error(fromCohortsSim(list(ageClassWidth = 7L)), "ageClassWidth \\(7\\).*ws3PeriodLength \\(5\\)")
 })

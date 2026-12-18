@@ -35,22 +35,23 @@ test_that("pixelGroupStrata: ecoregion, leading species by B, B-weighted age, pi
   expect_identical(pixelGroupStrata(toyCohorts(), toyMap(rep(1:2, each = 8)), 10L)$pixelGroup, 1:2)
 })
 
-test_that("fromCohortsCurves: valid; a one-member group reproduces its pixel group's curve; ages from a0", {
+test_that("fromCohortsCurves: valid; a one-member group reproduces its pixel group's curve; ages from the anchor", {
   grown <- toyGrownCohorts()
   info <- pixelGroupStrata(toyCohorts(), toyMap(), 10L)
   groups <- data.table::data.table(pixelGroup = 1:3, group = 1:3)
   a <- convArgs()
-  yc <- do.call(fromCohortsCurves, c(list(grown, groups, info), a))
+  yc <- do.call(fromCohortsCurves, c(list(grown, groups, info, 10L), a))
   expect_silent(integrationSchemas::validateYieldCurves(yc))
-  ids <- groupCurveIDs(groups, info)
-  expect_identical(ids$curveID, c("Pice_gla|a040g01|3_210", "Pice_gla|a052g02|3_210", "Popu_tre|a020g01|3_211"))
+  ids <- groupCurveIDs(groups, info, 10L)
+  ## anchors: ws3's floored ages of 40, 52.5 and 20 with a 10-year period
+  expect_identical(ids$curveID, c("Pice_gla|a040g01|3_210", "Pice_gla|a050g02|3_210", "Popu_tre|a020g01|3_211"))
   expect_setequal(unique(yc$curveID), ids$curveID)
-  ## ages: 0, then a0 + t
-  expect_identical(yc[curveID == ids$curveID[2], age], c(0L, 52L, 62L, 72L))
+  ## ages: 0, then anchor + t
+  expect_identical(yc[curveID == ids$curveID[2], age], c(0L, 50L, 60L, 70L))
   ## pixel group 2 alone: its own species biomass, converted by curveVolume()
   own <- grown[pixelGroup == 2L]
   sb <- rbind(own[t == 0L, list(curveID = "x", age = 0L, speciesCode, biomass_gm2 = B)],
-              own[, list(curveID = "x", age = 52L + t, speciesCode, biomass_gm2 = B)])
+              own[, list(curveID = "x", age = 50L + t, speciesCode, biomass_gm2 = B)])
   v <- curveVolume(sb, a$volumeRule, bcKeys(), a$method, a$tables, a$minMerchAge)
   expect_equal(yc[curveID == ids$curveID[2], volume], v$volume)
   expect_equal(yc[curveID == ids$curveID[2], biomass], v$biomass)
@@ -61,22 +62,22 @@ test_that("fromCohortsCurves: a group's biomass is the pixel-weighted mean of it
   grown <- toyGrownCohorts()
   info <- pixelGroupStrata(toyCohorts(), toyMap(c(rep(1L, 4), rep(2L, 8), rep(3L, 4))), 10L)
   groups <- data.table::data.table(pixelGroup = 1:3, group = c(1L, 1L, 2L))
-  yc <- do.call(fromCohortsCurves, c(list(grown, groups, info), convArgs()))
-  ids <- groupCurveIDs(groups, info)
-  ## a0 = round((4 * 40 + 8 * 52.5) / 12) = 48
-  expect_identical(ids$curveID[1], "Pice_gla|a048g01|3_210")
+  yc <- do.call(fromCohortsCurves, c(list(grown, groups, info, 10L), convArgs()))
+  ids <- groupCurveIDs(groups, info, 10L)
+  ## mean age (4 * 40 + 8 * 52.5) / 12 = 48.3: anchor 40
+  expect_identical(ids$curveID[1], "Pice_gla|a040g01|3_210")
   tot <- grown[t == 10L, list(B = sum(B)), by = pixelGroup]
   want <- (4 * tot[pixelGroup == 1L, B] + 8 * tot[pixelGroup == 2L, B]) / 12 / 100
-  expect_equal(yc[curveID == ids$curveID[1] & age == 58L, biomass], want)
+  expect_equal(yc[curveID == ids$curveID[1] & age == 50L, biomass], want)
 })
 
 test_that("groupCurveIDs: three parts, no white space; group numbers per ecoregion", {
   info <- pixelGroupStrata(toyCohorts(), toyMap(), 10L)
-  ids <- groupCurveIDs(data.table::data.table(pixelGroup = 1:3, group = c(5L, 9L, 7L)), info)
+  ids <- groupCurveIDs(data.table::data.table(pixelGroup = 1:3, group = c(5L, 9L, 7L)), info, 10L)
   expect_identical(ids$group, c(5L, 7L, 9L))
   expect_true(all(lengths(strsplit(ids$curveID, "|", fixed = TRUE)) == 3L))
   expect_false(any(grepl("[[:space:]?]", ids$curveID)))
-  expect_identical(sort(ids$curveID), sort(c("Pice_gla|a040g01|3_210", "Pice_gla|a052g02|3_210",
+  expect_identical(sort(ids$curveID), sort(c("Pice_gla|a040g01|3_210", "Pice_gla|a050g02|3_210",
                                              "Popu_tre|a020g01|3_211")))
 })
 
@@ -173,4 +174,47 @@ test_that("keepRandomSeed: the stream is put back, also on error; left absent wh
   keepRandomSeed(stats::runif(1))
   expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
   set.seed(3)
+})
+
+test_that("fromCohortsCurves: ws3's floored age of every member reads the group's t = 0 volume", {
+  ## members of one 10-year class (ages 41..49), ws3 period 10: anchor 40 for all of them
+  cd <- data.table::data.table(pixelGroup = 1:5, speciesCode = factor("Pice_gla"),
+                               ecoregionGroup = factor("3_210"), age = c(41L, 43L, 45L, 47L, 49L),
+                               B = c(2000L, 2200L, 2400L, 2600L, 2800L))
+  map <- toyMap(rep(1:5, c(4, 3, 3, 3, 3)))
+  info <- pixelGroupStrata(cd, map, 10L)
+  grown <- data.table::rbindlist(lapply(c(0L, 10L, 20L), function(tt)
+    cd[, list(pixelGroup, t = tt, speciesCode = as.character(speciesCode), B = B + tt * 50L)]))
+  groups <- data.table::data.table(pixelGroup = 1:5, group = 1L)
+  a <- convArgs()
+  yc <- do.call(fromCohortsCurves, c(list(grown, groups, info, 10L), a))
+  id <- groupCurveIDs(groups, info, 10L)$curveID
+  ## the group's t = 0 curve value: the pixel-weighted mean biomass, converted
+  b0 <- sum(info$nPixels * cd$B) / sum(info$nPixels)
+  v0 <- curveVolume(data.table::data.table(curveID = "x", age = 40L, speciesCode = "Pice_gla",
+                                           biomass_gm2 = b0),
+                    a$volumeRule, bcKeys(), a$method, a$tables, a$minMerchAge)$volume
+  ws3Age <- as.integer(floor(info$age / 10) * 10)   # biomass_ws3Harvest's ws3AgeClass()
+  expect_true(all(ws3Age == 40L))
+  for (wa in ws3Age) expect_equal(yc[curveID == id & age == wa, volume], v0)
+  expect_gt(v0, 0)
+})
+
+test_that("fromCohortsCurves: same curves whatever the order of grown's rows", {
+  grown <- toyGrownCohorts()
+  info <- pixelGroupStrata(toyCohorts(), toyMap(), 10L)
+  groups <- data.table::data.table(pixelGroup = 1:3, group = c(1L, 1L, 2L))
+  a <- do.call(fromCohortsCurves, c(list(grown, groups, info, 10L), convArgs()))
+  b <- do.call(fromCohortsCurves, c(list(grown[rev(seq_len(nrow(grown)))], groups, info, 10L), convArgs()))
+  expect_equal(a, b)
+})
+
+test_that("biomassCorePath: module path first; without SpaDES.project a clear stop; neither: stop", {
+  d <- tempfile("mp_")
+  dir.create(file.path(d, "Biomass_core"), recursive = TRUE)
+  writeLines("", file.path(d, "Biomass_core", "Biomass_core.R"))
+  expect_identical(biomassCorePath(c(tempdir(), d), NA_character_, tempdir()), d)
+  expect_error(biomassCorePath(tempdir(), "PredictiveEcology/Biomass_core@abc", tempfile("own_"),
+                               hasPackage = function(p) FALSE), "SpaDES.project is not installed")
+  expect_error(biomassCorePath(tempdir(), NA_character_, tempdir()), "biomassCoreModule is not set")
 })
