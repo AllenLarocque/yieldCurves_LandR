@@ -75,9 +75,10 @@ test_that("existingCurves and regenCurves: supported pairs, others stop naming t
 })
 
 test_that("a species without Boudewyn keys stops at init, naming it, before any table is read", {
+  ## no volumeTables supplied: reaching the fetch would fail on the blocked URLs, not name the species
   yt <- toyYieldTables()[speciesCode == "Pice_gla", speciesCode := "Xxxx_yyy"]
-  expect_error(run(objects = list(yieldTablesCumulative = yt)), "Xxxx_yyy")
-  expect_error(run(list(boudewynJurisdiction = "ZZ")), "ZZ")
+  expect_error(run(objects = list(yieldTablesCumulative = yt), withTables = FALSE), "Xxxx_yyy")
+  expect_error(run(list(boudewynJurisdiction = "ZZ"), withTables = FALSE), "ZZ")
 })
 
 test_that("a bad volumeRule stops at init", {

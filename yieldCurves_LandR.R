@@ -23,7 +23,7 @@ defineModule(sim, list(
   citation = list(),
   documentation = list("README.md", "NEWS.md"),
   reqdPkgs = list("data.table", "reproducible", "SpaDES.core", "terra",
-                  "biomassVolumeConversion (>= 0.1.1)",
+                  "AllenLarocque/biomassVolumeConversion@d4736d45cdf7cd9446ff5daca5a2db9f6ac9818e (>= 0.1.1)",
                   "AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a (>= 0.5.0)"),
   parameters = bindrows(
     defineParameter("existingCurves", "character", "landrMixFromBareGround", NA, NA,
@@ -97,10 +97,7 @@ doEvent.yieldCurves_LandR <- function(sim, eventTime, eventType) {
 
 InitLandRCurves <- function(sim) {
   cfg <- checkCurveSettings(P(sim)$existingCurves, P(sim)$regenCurves)
-  if (!is.character(P(sim)$volumeRule) || length(P(sim)$volumeRule) != 1L ||
-      !P(sim)$volumeRule %in% volumeRules())
-    stop("volumeRule must be one of ", paste0("\"", volumeRules(), "\"", collapse = ", "), ", got ",
-         paste(format(P(sim)$volumeRule), collapse = ", "), call. = FALSE)
+  checkVolumeRule(P(sim)$volumeRule)
   for (nm in c("yieldTablesCumulative", "yieldTablesId", "cohortData", "pixelGroupMap"))
     if (is.null(sim[[nm]])) stop("yieldCurves_LandR: the input ", nm, " is needed at init", call. = FALSE)
   if (cfg$headstart && is.null(sim$yieldTablesCumulativeHeadstart))

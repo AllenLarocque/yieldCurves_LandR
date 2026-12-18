@@ -1,6 +1,14 @@
 # volumeRules(): the values of the volumeRule parameter.
 volumeRules <- function() c("leadFixed", "leadEachAge", "perSpecies")
 
+# checkVolumeRule(): stops, naming the allowed values, unless `x` is one volume rule.
+checkVolumeRule <- function(x) {
+  if (!is.character(x) || length(x) != 1L || !x %in% volumeRules())
+    stop("volumeRule must be one of ", paste0("\"", volumeRules(), "\"", collapse = ", "), ", got ",
+         paste(format(x), collapse = ", "), call. = FALSE)
+  invisible(x)
+}
+
 # peakLead(): the leading species of each curve, for the curve's ID and for the leadFixed rule: the
 # species with most biomass at the age of the curve's peak total biomass (the earliest such age on
 # a tie); ties between species go alphabetically.
@@ -30,11 +38,10 @@ peakLead <- function(speciesB) {
 # Returns data.table(curveID, age, volume, biomass, lowConfidence, lead), ordered by curve (in the
 # order they first appear) and age. `lead` is the species whose keys converted the stand at that age
 # (NA for perSpecies, which uses all of them); `lowConfidence` is the conversion's flag (any species'
-# flag for perSpecies).
+# flag for perSpecies). With leadEachAge, age 0 (no biomass) has no real lead: the alphabetically first
+# species is named there and the volume is 0 whatever its keys.
 curveVolume <- function(speciesB, volumeRule, ecoregionKeys, method, tables, minMerchAge) {
-  if (!is.character(volumeRule) || length(volumeRule) != 1L || !volumeRule %in% volumeRules())
-    stop("volumeRule must be one of ", paste0("\"", volumeRules(), "\"", collapse = ", "), ", got ",
-         paste(format(volumeRule), collapse = ", "), call. = FALSE)
+  checkVolumeRule(volumeRule)
   if (length(minMerchAge) != 1L || !is.numeric(minMerchAge) || is.na(minMerchAge))
     stop("minMerchAge must be a single non-missing number", call. = FALSE)
   sb <- data.table::as.data.table(speciesB)

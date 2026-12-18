@@ -55,6 +55,8 @@ Supported `(existingCurves, regenCurves)` pairs: `(landrMixFromBareGround, NA)` 
 
 `yieldCurves` (data.table, `integrationSchemas::yieldCurvesColumns()` plus `lowConfidence`).
 
+## Init checks
+
 Init checks, before any table is fetched, that every species of the tables has Boudewyn keys, and
 stops naming those that have none.
 

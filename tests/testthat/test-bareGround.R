@@ -86,3 +86,10 @@ test_that("a table with an age gap stops; a table without an age 0 row gets one"
   expect_identical(res[curveID == "Pice_gla|Pice_gla|3_210", age], 0:100)
   expect_equal(res[age == 0L, volume], c(0, 0))
 })
+
+test_that("a table with no rows, or with NA ages, stops with a clear message", {
+  yt <- toyYieldTables()
+  expect_error(curves(yieldTables = yt[0L]), "no rows")
+  yna <- data.table::copy(yt)[1L, age := NA_integer_]
+  expect_error(curves(yieldTables = yna), "must not be NA")
+})

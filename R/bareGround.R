@@ -23,6 +23,9 @@ bareGroundCurves <- function(yieldTables, ecoregionOf, volumeRule, keysArgs, met
     stop("source must be a single string", call. = FALSE)
   yt <- yt[, c("yieldTableIndex", "speciesCode", "age", "biomass"), with = FALSE]
   yt[, `:=`(speciesCode = as.character(speciesCode), age = as.integer(age))]
+  if (!nrow(yt)) stop("yieldTables has no rows", call. = FALSE)
+  if (anyNA(yt$yieldTableIndex) || anyNA(yt$age))
+    stop("yieldTables: yieldTableIndex and age must not be NA", call. = FALSE)
   if (anyNA(yt$biomass)) stop("yieldTables: biomass must not be NA", call. = FALSE)
   what <- if (headstart) "head-start table" else "table"
 
