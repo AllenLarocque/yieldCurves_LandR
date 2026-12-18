@@ -70,3 +70,11 @@ test_that("checkFromCohortsSchedule(): age classes, the period, and the event or
   ## defaults of the other modules when their parameters are not in params(sim)
   expect_error(checkFromCohortsSchedule(own, both, list()), "planPriority = 2\\)")
 })
+
+test_that("checkSuccessionStep(): ws3PeriodLength a multiple of Biomass_core's successionTimestep", {
+  expect_true(checkSuccessionStep(10L, 10))
+  expect_true(checkSuccessionStep(20L, 10))
+  expect_true(checkSuccessionStep(5L, 1))
+  expect_error(checkSuccessionStep(5L, 10), "ws3PeriodLength \\(5\\).*successionTimestep \\(10\\)")
+  expect_error(checkSuccessionStep(15L, 10), "ws3PeriodLength \\(15\\).*successionTimestep \\(10\\)")
+})

@@ -30,7 +30,7 @@ fromCohortsSim <- function(params = list(), end = 0, map = NULL, headstart = FAL
             list(volumeTables = toyVolumeTables()))
   if (headstart) objs$yieldTablesCumulativeHeadstart <- objs$yieldTablesCumulative
   p <- utils::modifyList(list(existingCurves = "landrFromCohorts", regenCurves = "landrMixFromBareGround",
-                              ws3PeriodLength = 5L, ws3Horizon = 2L, nCurveGroups = 30L), params)
+                              ws3PeriodLength = 10L, ws3Horizon = 1L, nCurveGroups = 30L), params)
   old <- options(LandR.assertions = FALSE, spades.saveSimOnExit = FALSE)
   on.exit(options(old), add = TRUE)
   sim <- simInit(times = list(start = 0, end = end), modules = "yieldCurves_LandR",
@@ -69,11 +69,11 @@ test_that("fromCohorts: valid yieldCurves, a classifier and a regenCurveMap whos
   expect_true(all(lengths(parts) == 3L))
   expect_false(any(grepl("[[:space:]?]", ids)))
   expect_true(all(nzchar(unlist(parts))))
-  ## the from-cohorts curves span the horizon (10 years) from their a0, plus age 0
+  ## the from-cohorts curves span the horizon (10 years, one period) from their a0, plus age 0
   for (id in fc) {
     a <- yc[curveID == id, age]
     a0 <- as.integer(sub("^a([0-9]{3})g.*$", "\\1", strsplit(id, "|", fixed = TRUE)[[1]][2]))
-    expect_identical(a, unique(c(0L, a0 + c(0L, 5L, 10L))), info = id)
+    expect_identical(a, unique(c(0L, a0 + c(0L, 10L))), info = id)
   }
   ## the classifier gives every pixel with cohorts a from-cohorts curve that is in yieldCurves
   out <- sim$standClassifier(allPixelsInventory(sim), sim$cohortData, sim$pixelGroupMap)
@@ -155,5 +155,18 @@ test_that("fromCohorts: two events with the run's Biomass_core parameters (growt
 
 test_that("fromCohorts: ageClassWidth not a multiple of ws3PeriodLength stops at init", {
   skipWithoutFixture()
-  expect_error(fromCohortsSim(list(ageClassWidth = 7L)), "ageClassWidth \\(7\\).*ws3PeriodLength \\(5\\)")
+  expect_error(fromCohortsSim(list(ageClassWidth = 7L)), "ageClassWidth \\(7\\).*ws3PeriodLength \\(10\\)")
+})
+
+test_that("fromCohorts: ws3PeriodLength off Biomass_core's successionTimestep stops at init", {
+  skipWithoutFixture()
+  ## Biomass_core's default successionTimestep (10): plans every 5 years would fall off its steps
+  err <- tryCatch(fromCohortsSim(list(ws3PeriodLength = 5L, ws3Horizon = 2L)), error = identity)
+  expect_s3_class(err, "error")
+  expect_match(conditionMessage(err), "ws3PeriodLength \\(5\\).*successionTimestep \\(10\\)")
+  expect_match(conditionMessage(err), "init")
+  ## the run's own successionTimestep is used when it has one
+  sim <- fromCohortsSim(list(ws3PeriodLength = 5L, ws3Horizon = 2L),
+                        bcParams = list(successionTimestep = 5))
+  expect_true(is.data.frame(sim$yieldCurves))
 })

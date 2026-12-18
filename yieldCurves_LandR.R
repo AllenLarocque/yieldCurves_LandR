@@ -93,7 +93,9 @@ defineModule(sim, list(
                     paste("For curves from cohorts: years between ws3 plans, so between fromCohorts events",
                           "(the first at the start), and ws3's age classes, at which curves are anchored;",
                           "the same value as biomass_ws3Harvest's, e.g. through .globals (init stops if",
-                          "biomass_ws3Harvest is in the simulation with another value).")),
+                          "biomass_ws3Harvest is in the simulation with another value). With",
+                          "landrFromCohorts, a multiple of Biomass_core's successionTimestep (init stops",
+                          "otherwise).")),
     defineParameter("ws3Horizon", "integer", 10L, 1L, NA,
                     paste("For curves from cohorts: ws3's horizon in periods, as biomass_ws3Harvest's;",
                           "with ws3PeriodLength, the default growth horizon."))
@@ -251,6 +253,14 @@ InitLandRCurves <- function(sim) {
   mod$bareFallbacks <- sim$curveFallbacks
   mod$biomassCorePath <- keepRandomSeed(biomassCorePath(modulePath(sim), P(sim)$biomassCoreModule,
                                                         moduleDir(modulePath(sim), currentModule(sim))))
+  ## the run's Biomass_core successionTimestep (params(sim) holds every Biomass_core parameter when
+  ## it is in the simulation), else the default of the copy the events will run
+  step <- params(sim)$Biomass_core$successionTimestep
+  if (is.null(step)) {
+    bcDefaults <- keepRandomSeed(SpaDES.core::moduleParams("Biomass_core", mod$biomassCorePath))
+    step <- unlist(bcDefaults$default[bcDefaults$paramName == "successionTimestep"])
+  }
+  checkSuccessionStep(P(sim)$ws3PeriodLength, step)
   mod$classifier <- makeFromCohortsClassifier(allIDs, cfg$headstart, mod$bareFallbacks)
   sim$standClassifier <- mod$classifier
   sim$curveFallbacks <- makeFromCohortsFallbacks(mod$bareFallbacks, allIDs)

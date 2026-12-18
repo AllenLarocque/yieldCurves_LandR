@@ -85,6 +85,10 @@ With `landrFromCohorts`, init also stops, naming the parameters:
   classes, below);
 * when biomass_ws3Harvest is in the simulation and its `ws3PeriodLength` differs from this module's
   (the events must fall on its plans);
+* when `ws3PeriodLength` is not a multiple of Biomass_core's `successionTimestep` (the run's, when
+  Biomass_core is in the simulation, else the default of the copy the events run). Each plan's growth
+  must start on the run's succession step (see `runStart` below), so without this check the run
+  would stop at its second plan;
 * when standInventory_LandR and biomass_ws3Harvest are both in the simulation and the order
   `fromCohorts` (priority 1) < `inventoryPriority` < `planPriority` does not hold. Each plan must
   read an inventory classified after this year's event; at equal priorities (both modules' default

@@ -11,7 +11,10 @@
   `cohortSquash`), then continues; a plan year off the run's succession step stops, naming both
   times. The `fromCohorts` event passes `runStart = start(sim)`. Grown biomass now equals the run
   continued without seeding or disturbance at every saved year. Old cohorts, the first plan (at the
-  run's start) and direct calls without `runStart` are unchanged.
+  run's start) and direct calls without `runStart` are unchanged. With `landrFromCohorts`, init now
+  stops, naming both values, when `ws3PeriodLength` is not a multiple of Biomass_core's
+  `successionTimestep` (the run's, else the default of the copy the events run), rather than the run
+  stopping at its second plan.
 
 # yieldCurves_LandR 0.2.2
 
