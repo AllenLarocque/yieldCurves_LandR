@@ -11,7 +11,15 @@
 #' error; the options the sub-simulation sets are restored; the data.tables of `objects` are copied
 #' before Biomass_core sees them (it changes some by reference). Files are written only under
 #' `outputDir` (all simInit paths and reproducible's cache, temporary and input folders point
-#' there), which is deleted on exit. No cache is used.
+#' there, and so does terra's temporary folder), which is deleted on exit. No cache is used;
+#' `spades.useRequire` and `Require.install` are off during the call (the run has loaded the
+#' packages). The options and terra's temporary folder are restored on exit.
+#'
+#' Biomass_core's own parameters are its defaults unless given in `params`: the caller should pass
+#' every Biomass_core parameter of the run that affects growth (e.g. `successionTimestep`,
+#' `sppEquivCol`, `growthAndMortalityDrivers`, `minCohortBiomass`, `initialB`,
+#' `cohortDefinitionCols`), e.g. the run's `P(sim, module = "Biomass_core")` without the fixed
+#' ones below, or the grown biomass follows a different growth model than the run.
 #'
 #' @param objects named list: the run's objects that Biomass_core expects (the names of
 #'   `SpaDES.core::inputObjects(module = "Biomass_core", path = modulePath)` found in
@@ -24,9 +32,16 @@
 #' @param outputDir a folder that does not exist yet; created, and deleted on exit.
 #' @param startTime the sub-simulation's start time (default 0). Biomass_core takes the
 #'   `speciesEcoregion` traits of the latest `year` at or before the current time, so a caller
-#'   whose traits change over time passes the run's `time(sim)`.
-#' @param params named list of further Biomass_core parameters (e.g. the run's `sppEquivCol`);
-#'   they override the defaults below.
+#'   whose traits change over time passes the run's `time(sim)`. The sub-simulation also has its
+#'   own succession clock, started at `startTime`: cohort age reclassification at
+#'   `startTime + successionTimestep`, age-1 cohorts aged only then, `lastReg` set to 0 at init.
+#'   Cohorts younger than `successionTimestep + 1` therefore follow that clock, not the run's,
+#'   and can be aged in a different phase than the run would age them; older cohorts are not
+#'   affected.
+#' @param params named list of further Biomass_core parameters (the run's; see above). It may not
+#'   name the fixed settings `seedingAlgorithm` ("noSeeding"), `vegLeadingProportion` (0),
+#'   `calcSummaryBGM` (NULL), `.plots` (NULL), `.useParallel` (1), `.useCache` (FALSE),
+#'   `.saveInitialTime` or `.saveInterval`: the call stops, naming them.
 #' @return data.table(pixelGroup, t, speciesCode (character), B): biomass (g/m2) summed over the
 #'   cohorts of each species, `t` years from the start (0, saveInterval, ..., horizon). Every
 #'   (pixelGroup, speciesCode) of `t = 0` has a row at every `t`; B is 0 once its cohorts have died.
@@ -42,6 +57,16 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
          format(saveInterval), call. = FALSE)
   horizon <- as.integer(horizon)
   saveInterval <- as.integer(saveInterval)
+  ## settings that make this a growth-only run; params may not change them
+  fixed <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
+                .plots = NULL, .useParallel = 1, .useCache = FALSE)
+  reserved <- c(names(fixed), ".saveInitialTime", ".saveInterval")
+  if (!is.list(params) || (length(params) && is.null(names(params))))
+    stop("growFromCohorts: params must be a named list of Biomass_core parameters", call. = FALSE)
+  clash <- intersect(names(params), reserved)
+  if (length(clash))
+    stop("growFromCohorts: params may not set ", paste(clash, collapse = ", "),
+         " (fixed for a growth-only sub-simulation)", call. = FALSE)
   if (file.exists(outputDir))
     stop("growFromCohorts: outputDir ", outputDir, " exists already", call. = FALSE)
 
@@ -61,6 +86,8 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
   on.exit(unlink(outputDir, recursive = TRUE), add = TRUE)
   under <- function(x) file.path(outputDir, x)
   oldOpts <- options(LandR.assertions = FALSE,
+                     spades.useRequire = FALSE,     # the run has loaded Biomass_core's packages
+                     Require.install = FALSE,
                      spades.saveSimOnExit = FALSE,  # do not keep the sub-simulation in memory
                      reproducible.useCache = FALSE,
                      reproducible.inputPaths = NULL,
@@ -72,21 +99,26 @@ growFromCohorts <- function(objects, cohortData, pixelGroupMap, horizon, saveInt
                 "spades.scratchPath")
   oldOpts <- c(oldOpts, stats::setNames(lapply(pathOpts, getOption), pathOpts))
   on.exit(options(oldOpts), add = TRUE)
+  ## terra's temporary rasters (written when rasters spill to disk) go under outputDir too
+  terraDir <- under("terra")
+  dir.create(terraDir)
+  oldTerraDir <- terra::terraOptions(print = FALSE)$tempdir
+  terra::terraOptions(tempdir = terraDir)
+  on.exit(terra::terraOptions(tempdir = oldTerraDir), add = TRUE)
 
   objects <- lapply(objects, function(x) if (is.data.frame(x)) data.table::copy(x) else x)
   objects$cohortData <- data.table::copy(cohortData)
   objects$pixelGroupMap <- terra::deepcopy(pixelGroupMap)  # Biomass_core writes 0s into its map
 
   saveTimes <- unique(c(seq(0L, horizon, by = saveInterval), horizon))
-  bcParams <- list(seedingAlgorithm = "noSeeding", vegLeadingProportion = 0, calcSummaryBGM = NULL,
-                   .plots = NULL, .useParallel = 1, .useCache = FALSE)
-  bcParams[names(params)] <- params
+  bcParams <- c(params, fixed)
   sim <- SpaDES.core::simInitAndSpades(
     times = list(start = startTime, end = startTime + horizon),
     modules = "Biomass_core",
     params = list(Biomass_core = bcParams),
     paths = list(modulePath = modulePath, inputPath = under("inputs"), outputPath = under("outputs"),
-                 cachePath = under("cache"), scratchPath = under("scratch")),
+                 cachePath = under("cache"), scratchPath = under("scratch"),
+                 rasterPath = under("raster"), terraPath = terraDir),
     objects = objects,
     outputs = data.frame(objectName = "cohortData", saveTime = startTime + saveTimes,
                          eventPriority = 1, stringsAsFactors = FALSE),

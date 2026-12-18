@@ -141,24 +141,43 @@ test_that(".Random.seed is left as it was found when Biomass_core stops", {
 test_that("only outputDir is written, and it is gone afterwards, also on error", {
   skipWithoutFixture()
   objs <- growFixture()
-  others <- function() sort(list.files(tempdir(), recursive = TRUE, all.files = TRUE,
-                                        include.dirs = TRUE))
+  ## rasters spill to terra's temporary folder (as on a large landscape)
+  terraTmp <- terra::terraOptions(print = FALSE)$tempdir
+  terra::terraOptions(todisk = TRUE)
+  on.exit(terra::terraOptions(todisk = FALSE), add = TRUE)
+  listing <- function(d) sort(list.files(d, recursive = TRUE, all.files = TRUE, include.dirs = TRUE))
+  others <- function() list(tmp = listing(tempdir()), terra = listing(terraTmp))
   od <- tempfile("growOut_")
   before <- others()
+  opts <- options(spades.useRequire = TRUE)   # the run's value; the function turns it off
+  on.exit(options(opts), add = TRUE)
   opts <- options()
   grow(objs, outputDir = od)
   expect_false(dir.exists(od))
   expect_identical(others(), before)
+  expect_identical(terra::terraOptions(print = FALSE)$tempdir, terraTmp)
   od2 <- tempfile("growOut_")
   expect_error(grow(objs, outputDir = od2, params = badParams), "minCohortBiomass")
   expect_false(dir.exists(od2))
   expect_identical(others(), before)
+  expect_identical(terra::terraOptions(print = FALSE)$tempdir, terraTmp)
   ## the options the sub-simulation sets are restored
   for (nm in c("LandR.assertions", "spades.saveSimOnExit", "reproducible.inputPaths",
                "reproducible.destinationPathShared", "reproducible.cachePath",
                "reproducible.tempPath", "reproducible.useCache", "spades.scratchPath",
-               "spades.inputPath", "spades.outputPath", "spades.cachePath"))
+               "spades.inputPath", "spades.outputPath", "spades.cachePath",
+               "spades.useRequire", "Require.install"))
     expect_identical(getOption(nm), opts[[nm]], info = nm)
+})
+
+test_that("params cannot override the fixed settings: it stops, naming them", {
+  skipWithoutFixture()
+  objs <- growFixture()
+  expect_error(grow(objs, params = list(seedingAlgorithm = "wardDispersal")), "seedingAlgorithm")
+  expect_error(grow(objs, params = list(.plots = "png", successionTimestep = 1)), "\\.plots")
+  expect_error(grow(objs, params = list(.saveInterval = 1)), "\\.saveInterval")
+  ## other growth settings pass through
+  expect_s3_class(grow(objs, params = list(successionTimestep = 1)), "data.table")
 })
 
 test_that("bad horizon or saveInterval stops, naming the argument", {

@@ -76,10 +76,13 @@ cache and no parallel threads, and returns `data.table(pixelGroup, t, speciesCod
 (g/m2) of each species in each pixel group at `t` = 0, `saveInterval`, ..., `horizon` years from the
 start (`t = 0` is the input; a species whose cohorts have died has `B = 0`). `objects` are the run's
 objects that Biomass_core expects. Optional: `startTime` (the sub-simulation's start, for
-`speciesEcoregion` traits that change over time) and `params` (further Biomass_core parameters, e.g.
-the run's `sppEquivCol`). It leaves `.Random.seed`, the options it sets and the run's objects as they
-were (also on error), and writes only under `outputDir`, a temporary folder it deletes. Nothing calls
-it yet.
+`speciesEcoregion` traits that change over time; young cohorts follow the sub-simulation's own
+succession clock) and `params`: the run's Biomass_core parameters that affect growth
+(`successionTimestep`, `sppEquivCol`, `growthAndMortalityDrivers`, ...), which the caller should pass;
+`params` may not set the fixed settings above or `.saveInitialTime` / `.saveInterval` (it stops,
+naming them). It leaves `.Random.seed`, the options it sets, terra's temporary folder and the run's
+objects as they were (also on error), turns `spades.useRequire` off for the call, and writes only under
+`outputDir`, a temporary folder it deletes (terra's temporary rasters included). Nothing calls it yet.
 
 ## Tests
 
