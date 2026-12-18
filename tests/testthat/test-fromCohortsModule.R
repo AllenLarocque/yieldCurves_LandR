@@ -124,13 +124,15 @@ test_that("fromCohorts: .Random.seed unchanged by the event; republished at ever
   ## simInit() and spades() draw from the stream themselves: the same run without the event is the
   ## reference, from the same seed
   set.seed(11)
-  ref <- fromCohortsSim(list(existingCurves = "landrMixFromBareGround", regenCurves = NA_character_), end = 5)
+  ## plans every 10 years: on Biomass_core's succession step (successionTimestep 10, its default)
+  ref <- fromCohortsSim(list(existingCurves = "landrMixFromBareGround", regenCurves = NA_character_,
+                             ws3PeriodLength = 10L), end = 10)
   s <- .Random.seed
   set.seed(11)
-  sim <- fromCohortsSim(end = 5)
+  sim <- fromCohortsSim(list(ws3PeriodLength = 10L), end = 10)
   expect_identical(.Random.seed, s)
   ev <- completed(sim)[eventType == "fromCohorts"]
-  expect_identical(as.numeric(ev$eventTime), c(0, 5))
+  expect_identical(as.numeric(ev$eventTime), c(0, 10))
   expect_true(all(ev$eventPriority == 1))
   ## head-start: regenCurveMap targets .hs curves, which are in yieldCurves
   hs <- fromCohortsSim(list(regenCurves = "landrMixHeadstart"), headstart = TRUE)
@@ -142,9 +144,11 @@ test_that("fromCohorts: two events with the run's Biomass_core parameters (growt
   skipWithoutFixture()
   bc <- biomassCoreRunParams()
   expect_equal(as.numeric(bc$growthInitialTime), 0)
-  sim <- fromCohortsSim(end = 5, bcParams = bc)
+  ## plans every 10 years: on the run's succession step (successionTimestep 10)
+  expect_equal(as.numeric(bc$successionTimestep), 10)
+  sim <- fromCohortsSim(list(ws3PeriodLength = 10L), end = 10, bcParams = bc)
   ev <- completed(sim)[eventType == "fromCohorts"]
-  expect_identical(as.numeric(ev$eventTime), c(0, 5))
+  expect_identical(as.numeric(ev$eventTime), c(0, 10))
   expect_silent(integrationSchemas::validateYieldCurves(sim$yieldCurves))
   expect_true(all(c(sim$regenCurveMap$curveID, sim$regenCurveMap$regenCurveID) %in% sim$yieldCurves$curveID))
 })

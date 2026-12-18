@@ -1,3 +1,18 @@
+# yieldCurves_LandR 0.2.3
+
+* Fix: with `landrFromCohorts`, young cohorts are now grown on exactly as the run would grow them.
+  The run reclassifies cohort ages every `successionTimestep` years from its start, after that
+  year's growth, also in a plan year; the growth sub-simulation starts at the plan year and
+  Biomass_core skips the reclassification at a simulation's start, so cohorts younger than
+  `successionTimestep + 1` were aged a step late and their biomass differed from the run's from the
+  second year. `growFromCohorts()` gains `runStart` (the run's start; default `startTime`, as
+  before): when the plan year is a later succession step of the run, the sub-simulation runs its
+  first year, applies Biomass_core's own `ageReclassification()` (and `squashCohortAges()` with
+  `cohortSquash`), then continues; a plan year off the run's succession step stops, naming both
+  times. The `fromCohorts` event passes `runStart = start(sim)`. Grown biomass now equals the run
+  continued without seeding or disturbance at every saved year. Old cohorts, the first plan (at the
+  run's start) and direct calls without `runStart` are unchanged.
+
 # yieldCurves_LandR 0.2.2
 
 * With `existingCurves = "landrMixFromBareGround"` and `regenCurves = "landrMixHeadstart"`, init now

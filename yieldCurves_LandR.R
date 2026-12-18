@@ -19,7 +19,7 @@ defineModule(sim, list(
            email = "38874024+AllenLarocque@users.noreply.github.com")
   ),
   childModules = character(0),
-  version = list(yieldCurves_LandR = "0.2.2"),
+  version = list(yieldCurves_LandR = "0.2.3"),
   spatialExtent = terra::ext(rep(0, 4)),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
@@ -273,7 +273,7 @@ FromCohortsEvent <- function(sim) {
   bcParams <- bcParams[setdiff(names(bcParams), growFromCohortsReserved())]
   grown <- growFromCohorts(objs, sim$cohortData, sim$pixelGroupMap, horizon = horizon,
                            saveInterval = saveInterval, modulePath = bcPath, startTime = time(sim),
-                           params = bcParams)
+                           runStart = start(sim), params = bcParams)
   info <- pixelGroupStrata(sim$cohortData, sim$pixelGroupMap, P(sim)$ageClassWidth)
   groups <- groupCurves(grown, info[, list(pixelGroup, stratum, nPixels)], P(sim)$nCurveGroups)
   ids <- groupCurveIDs(groups, info, P(sim)$ws3PeriodLength)
